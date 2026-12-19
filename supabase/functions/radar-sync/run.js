@@ -1,6 +1,6 @@
 // One sync: pull, save, classify. Each account is saved as soon as it is ready, so cards change one by one on open pages.
-import { addDays, backtest, classify, local } from "./engine.js";
-import { pullMeta, pullStore } from "./pull.js";
+import { addDays, backtest, cause, classify, local, week } from "./engine.js";
+import { pullAds, pullMeta, pullStore } from "./pull.js";
 const must = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 
 export async function run(db, env, { batch, of, ids } = {}, now = new Date()) {
@@ -37,13 +37,24 @@ export async function run(db, env, { batch, of, ids } = {}, now = new Date()) {
         const r = rows.filter((x) => T3.includes(x.date)), peers = accounts.filter((x) => x.store === a.store && x.platform === "meta");
         if (r.length === 3) { const sp = await Promise.all(peers.map(async (x) => (await pull(x)).daily.filter((d) => T3.includes(d.date)).reduce((t, d) => t + d.spend, 0))); store = { orders: r.reduce((t, x) => t + x.orders, 0), sales: r.reduce((t, x) => t + x.sales, 0), spend: sp.reduce((t, x) => t + x, 0) }; }
       }
-      await save(a, classify(a, p.daily, p.live, store, now, settings.owner_name));
+      await save(a, { ...classify(a, p.daily, p.live, store, now, settings.owner_name), week: week(p.live, settings.owner_name, now) });
+      const x = await explain(a, p); if (x.cause) must(await db.from("radar_state").update(x).eq("account_id", a.id));
     } catch (e) { // keep the last good card, and say that it is old
       errors.push(`${a.id}: ${e.message}`);
       must(await db.from("radar_state").update({ error: String(e.message).slice(0, 200) }).eq("account_id", a.id));
     }
   };
-  const queue = [...mine]; await Promise.all(Array.from({ length: 5 }, async () => { for (let a; (a = queue.shift());) await one(a); }));
+  // Ad by ad is a heavier read, so each account gets it every 3 hours, after an edit, and at the start of a day. Three accounts per call keep the CPU low.
+  const old = Object.fromEntries(must(await db.from("radar_state").select("account_id,cause")).map((x) => [x.account_id, x.cause])); let room = ids ? 9 : 3;
+  const explain = async (a, p) => {
+    const c = old[a.id], edit = Math.max(0, ...p.live.events.filter((e) => e[2] && e[2] !== "Meta").map((e) => Date.parse(e[0].replace(/\+0000$/, "Z"))));
+    if (!p.daily.some((d) => T3.includes(d.date) && d.spend > 0)) return c?.kind ? { cause: { at: now.toISOString(), on: today } } : {};
+    if (!ids && c?.on === today && +now - Date.parse(c.at) < 3 * 36e5 && edit < Date.parse(c.at)) return {};
+    if (room-- <= 0) return {};
+    try { const x = await pullAds(a, env.meta, now); return { cause: { at: now.toISOString(), on: today, ...cause(x.a, x.b, a, new Set(p.live.on)) } }; }
+    catch (e) { errors.push(`${a.id} ads: ${e.message}`); return {}; } // the card itself is still right without it
+  };
+  const queue = mine.sort((x, y) => String(old[x.id]?.at || "").localeCompare(String(old[y.id]?.at || ""))); await Promise.all(Array.from({ length: 5 }, async () => { for (let a; (a = queue.shift());) await one(a); }));
 
   await Promise.all(Object.values(storeJobs));
 

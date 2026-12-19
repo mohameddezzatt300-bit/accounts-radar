@@ -98,3 +98,45 @@ export function backtest(accounts, dailyBy, now) {
   for (let k = 39; k >= 1; k--) { let h = 0, f = 0; const e = addDays(t, -k); for (const acc of accounts) { const day = dailyBy[acc.id] || {}, bar = acc.bar_metric && +acc.bar_value ? { metric: acc.bar_metric, value: +acc.bar_value } : null, s = signal(day, e, acc.kpi, bar), p = signal(day, addDays(e, -1), acc.kpi, bar), x = !!(s.fresh || s.stop); h += x; f += x && !(p.fresh || p.stop); } hits.push(h); first.push(f); }
   const avg = (v) => +(v.reduce((x, y) => x + y, 0) / v.length).toFixed(1); return { hits, first, avg: avg(hits), fresh: avg(first), max: Math.max(...hits), days: hits.length, n: accounts.length };
 }
+
+/* Which campaign and which ad made the result worse. Rows are ads: {cid,camp,id,ad,goal,sp,im,ck,n,val}, a = last 3 full days, b = the 14 before.
+   Extra cost = spend minus what its results were worth at the reference price, so the parts add up to the whole account.
+   Campaigns that were never meant to bring this result (messages, engagement, page likes) are counted apart, not blamed. */
+const GOAL = { purchases: /^(OFFSITE_CONVERSIONS|ONSITE_CONVERSIONS|RETURN_ON_AD_SPEND|VALUE|CONVERSIONS)$/, messages: /REPLIES|CONVERSATION/, engagement: /ENGAGEMENT/, likes: /LIKES/, clicks: /CLICKS|VISIT/, leads: /LEAD|CONVERSIONS/ };
+export function cause(a, b, acc, on) {
+  const k = acc.kpi, fits = (r) => GOAL[k].test(r.goal || ""), A = a.filter(fits), B = b.filter(fits), sum = (R) => R.reduce((o, r) => { for (const f of ["sp", "im", "ck", "n", "val"]) o[f] += r[f]; return o; }, { sp: 0, im: 0, ck: 0, n: 0, val: 0 });
+  const t = sum(A), w = sum(B), all = a.reduce((x, r) => x + r.sp, 0), r2 = (x) => x == null ? null : +x.toFixed(x >= 100 ? 0 : 2); if (!t.sp) return null;
+  const cur = t.n ? t.sp / t.n : null, was = w.n >= 5 ? w.sp / w.n : null, roas = acc.bar_metric === "roas", aov = t.n ? t.val / t.n : w.n ? w.val / w.n : 0, bar = +acc.bar_value ? (roas ? (aov ? aov / acc.bar_value : null) : +acc.bar_value) : null;
+  const low = (n, exp) => exp >= 2 && n < .8 * exp && cdf(n, exp) < .1, worse = was && t.sp / was >= 2 && (!t.n || cur / was >= 1.2) && low(t.n, t.sp / was), mode = worse || !bar ? "was" : "bar", ref = mode === "was" ? was : bar;
+  if (!ref) return null;
+  const group = (R, key) => { const m = {}; for (const r of R) { const o = m[r[key]] ||= { ...r, sp: 0, n: 0, val: 0, ids: new Set() }; o.sp += r.sp; o.n += r.n; o.val += r.val; o.ids.add(r.id); } return m; };
+  const cw = group(B, "cid"), aw = group(B, "id");
+  // After a rise each campaign is measured against itself (some are dearer by nature); against a target all share the target.
+  const base = (cid) => mode === "was" && cw[cid]?.n >= 5 ? cw[cid].sp / cw[cid].n : ref, extra = (o) => o.sp - (mode === "bar" && roas ? o.val / acc.bar_value : o.n * base(o.cid)), bad = (o) => o.e > 0 && low(o.n, o.sp / base(o.cid));
+  const C = Object.values(group(A, "cid")).filter((o) => o.sp > 0).map((o) => ({ ...o, e: extra(o), hit: false, live: [...o.ids].some((i) => on.has(i)) })).sort((x, y) => y.e - x.e);
+  const D = Object.values(group(A, "id")).filter((o) => o.sp > 0).map((o) => ({ ...o, e: extra(o), live: on.has(o.id), isNew: !aw[o.id] })).sort((x, y) => y.e - x.e);
+  const net = t.sp - (mode === "bar" && roas ? t.val / acc.bar_value : t.n * ref), poor = net > .1 * t.sp, own = C.reduce((x, o) => x + o.e, 0);
+  // One campaign or ad is the cause only when everything else is back near normal without it.
+  const rest = (o) => { const R = C.reduce((x, c) => x + c.sp, 0) - o.sp, want = C.reduce((x, c) => x + (mode === "bar" && roas ? c.val / acc.bar_value : c.n * base(c.cid)), 0) - (o.sp - o.e); return R > 0 && want > 0 && R <= 1.2 * want; };
+  let kind = "ok", badAds = D.filter(bad);
+  if (poor) {
+    const one = D[0], top = C[0]; kind = own < .4 * net ? "mix" : "spread";
+    if (D.length > 1 && bad(one) && rest(one)) { kind = "ad"; badAds = [one, ...badAds.filter((o) => o !== one)]; }
+    else if (C.length > 1 && bad(top) && rest(top)) { kind = "camp"; top.hit = true; }
+  }
+  let why = null;
+  if (/purchases|messages|leads/.test(k) && worse && t.n && t.ck && w.ck && t.im && w.im) {
+    const parts = [["cpm", w.sp / w.im * 1000, t.sp / t.im * 1000, 1], ["ctr", w.ck / w.im * 100, t.ck / t.im * 100, -1], ["cvr", w.n / w.ck * 100, t.n / t.ck * 100, -1]].map(([k2, f, g, s]) => ({ k: k2, from: r2(f), to: r2(g), z: s * Math.log(g / f) })), up = parts.reduce((x, p) => x + Math.max(0, p.z), 0), m = parts.sort((x, y) => y.z - x.z)[0];
+    if (m.z > .1 && m.z >= .5 * up) why = { k: m.k, from: m.from, to: m.to };
+  }
+  const cut = (x) => String(x || "").slice(0, 90), row = (o) => ({ id: o.id, ad: cut(o.ad), camp: cut(o.camp), sp: r2(o.sp), n: r2(o.n), x: o.n ? r2(o.sp / o.n) : null, m: r2(o.sp / base(o.cid)), s: r2(o.sp / t.sp), on: o.live, ...(o.isNew && { isNew: true }) });
+  return { kind, mode, ref: r2(ref), cur: r2(cur), was: r2(was), off: all > t.sp * 1.02 ? r2((all - t.sp) / all) : 0, why,
+    camps: C.slice(0, 6).map((o) => ({ id: o.cid, camp: cut(o.camp), d: r2(o.sp / 3), n: r2(o.n), x: o.n ? r2(o.sp / o.n) : null, w: cw[o.cid]?.n >= 3 ? r2(cw[o.cid].sp / cw[o.cid].n) : null, hit: o.hit, on: o.live })), more: Math.max(0, C.length - 6),
+    bad: poor ? badAds.slice(0, 3).map(row) : badAds.filter((o) => o.live).slice(0, 2).map(row), best: D.filter((o) => o.live && o.e < 0 && o.n >= 3).sort((x, y) => x.e - y.e).slice(0, 3).map(row) };
+}
+
+/** What the owner did in this account in the last 7 full days, for the weekly client message. */
+export function week(live, owner, now) {
+  const T = local(now).date, from = addDays(T, -7), mine = live.events.filter((e) => e[2] === owner && local(new Date(e[0].replace(/\+0000$/, "Z"))).date >= from), n = (re) => mine.filter((e) => re.test(e[1])).length, left = live.cap ? live.cap - live.spent : null, pace = live.full3 / 3;
+  return { ads: n(/^create_ad$/), budget: n(/budget$/), audience: n(/target_spec/), camps: n(/^create_campaign_group$/), part: live.events.length >= 200 && local(new Date(live.events.at(-1)[0].replace(/\+0000$/, "Z"))).date > from, days: left !== null && pace > 0 && left / pace <= 5 ? +(left / pace).toFixed(1) : null, left: left === null ? null : Math.max(0, Math.round(left)), currency: live.currency };
+}

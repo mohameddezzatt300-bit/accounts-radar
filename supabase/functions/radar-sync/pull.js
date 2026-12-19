@@ -40,8 +40,21 @@ export async function pullMeta(acc, days, token, now) {
   const live = ads.filter((x) => x.effective_status === "ACTIVE"), on = (x) => x.campaign?.effective_status === "ACTIVE" && x.adset?.effective_status === "ACTIVE";
   return { daily, live: { currency: info.currency, status: info.account_status, cap: +(info.spend_cap || 0) / 100, spent: +(info.amount_spent || 0) / 100,
     full3: three ? three.reduce((t, x) => t + +x.spend, 0) : daily.filter((d) => last3.includes(d.date)).reduce((t, d) => t + d.spend, 0),
-    ads: live.length, newest: live.map((x) => x.created_time).sort().pop() || "", bad: ads.filter((x) => x.effective_status !== "ACTIVE" && on(x) && Date.parse(x.updated_time.replace("+0000", "Z")) >= cut).map((x) => x.name),
+    ads: live.length, on: live.filter(on).map((x) => x.id), newest: live.map((x) => x.created_time).sort().pop() || "", bad: ads.filter((x) => x.effective_status !== "ACTIVE" && on(x) && Date.parse(x.updated_time.replace("+0000", "Z")) >= cut).map((x) => x.name),
     events: (activity.data || []).map((e) => [e.event_time, e.event_type, e.actor_name || ""]) } };
+}
+
+const TYPES = { purchases: ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"], messages: ["onsite_conversion.messaging_conversation_started_7d"], leads: ["lead", "onsite_conversion.lead_grouped"], engagement: ["page_engagement"], likes: ["like"], clicks: ["link_click"] };
+/** Every ad's result over the last 3 full days and over the 14 before. */
+export async function pullAds(acc, token, now) {
+  const today = local(now).date, px = acc.name_prefix, types = TYPES[acc.kpi], k = acc.kpi;
+  const one = async (from, to) => (await all(`act_${acc.id}/insights`, { level: "ad", time_range: JSON.stringify({ since: addDays(today, -from), until: addDays(today, -to) }), limit: "300",
+    fields: "campaign_id,campaign_name,ad_id,ad_name,optimization_goal,spend,impressions,inline_link_clicks" + (k === "clicks" ? "" : ",actions" + (k === "purchases" ? ",action_values" : "")), ...(k !== "clicks" && { filtering: JSON.stringify([{ field: "action_type", operator: "IN", value: types }]) }) }, token))
+    .filter((r) => !px || clean(r.campaign_name).startsWith(px)).map((r) => {
+      const a = r.actions, v = r.action_values, n = k === "purchases" ? act(a, "omni_purchase") || act(a, ...types.slice(1)) : k === "leads" ? Math.max(...types.map((x) => act(a, x))) : k === "clicks" ? +r.inline_link_clicks || 0 : act(a, ...types);
+      return { cid: r.campaign_id, camp: r.campaign_name, id: r.ad_id, ad: r.ad_name, goal: r.optimization_goal, sp: +r.spend || 0, im: +r.impressions || 0, ck: +r.inline_link_clicks || 0, n, val: k === "purchases" ? act(v, "omni_purchase") || act(v, ...types.slice(1)) : 0 };
+    });
+  const [a, b] = await Promise.all([one(3, 1), one(17, 4)]); return { a, b };
 }
 
 async function shopql(store, shop, q) {
