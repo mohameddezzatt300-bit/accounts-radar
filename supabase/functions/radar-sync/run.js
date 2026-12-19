@@ -6,11 +6,19 @@ const must = ({ data, error }) => { if (error) throw new Error(error.message); r
 export async function run(db, env, { batch, of, ids } = {}, now = new Date()) {
   const t0 = Date.now(), today = local(now).date, T3 = [1, 2, 3].map((i) => addDays(today, -i));
   const accounts = must(await db.from("radar_accounts").select("*").eq("enabled", true).order("sort")), settings = Object.fromEntries(must(await db.from("radar_settings").select("*")).map((s) => [s.key, s.value]));
+  const shops = must(await db.from("radar_stores").select("*").eq("enabled", true)).map((s) => s.id);
   // accounts that share a store stay in the same batch, because the store's ROAS needs the spend of all of them
-  const groups = [...new Set(accounts.map((a) => a.store || a.id))];
-  const mine = accounts.filter((a) => Array.isArray(ids) ? ids.includes(a.id) : Number.isInteger(batch) && of > 0 ? groups.indexOf(a.store || a.id) % of === batch : true);
-  const stores = [...new Set(mine.map((a) => a.store).filter((s) => s && env.shops[s]))], errors = [];
-  const storeJobs = Object.fromEntries(stores.map((s) => [s, pullStore(s, env.shops[s], now).then(async (r) => { must(await db.from("radar_store_daily").upsert(r)); return r; }).catch((e) => { errors.push(String(e.message)); return null; })]));
+  const groups = [...new Set([...accounts.map((a) => a.store || a.id), ...shops])], inBatch = (g) => Number.isInteger(batch) && of > 0 ? groups.indexOf(g) % of === batch : true;
+  const mine = accounts.filter((a) => Array.isArray(ids) ? ids.includes(a.id) : inBatch(a.store || a.id)), errors = [];
+  const stores = shops.filter((s) => Array.isArray(ids) ? mine.some((a) => a.store === s) : inBatch(s));
+  const storeJobs = Object.fromEntries(stores.map((s) => [s, (async () => {
+    try {
+      if (!env.shops[s]) throw new Error(`Shopify ${s}: no key in SHOPIFY_STORES`);
+      const old = must(await db.from("radar_store_daily").select("date").eq("store", s).order("date").limit(1))[0]?.date;
+      const r = await pullStore(s, env.shops[s], old && old <= addDays(today, -30) ? 8 : 60);
+      must(await db.from("radar_store_daily").upsert(r)); must(await db.from("radar_stores").update({ error: null, updated_at: new Date().toISOString() }).eq("id", s)); return r;
+    } catch (e) { errors.push(String(e.message)); must(await db.from("radar_stores").update({ error: String(e.message).slice(0, 200) }).eq("id", s)); return null; }
+  })()]));
 
   const pulled = {}, meta = mine.filter((a) => a.platform === "meta");
   const pull = (a) => pulled[a.id] ||= (async () => {
@@ -37,11 +45,13 @@ export async function run(db, env, { batch, of, ids } = {}, now = new Date()) {
   };
   const queue = [...mine]; await Promise.all(Array.from({ length: 5 }, async () => { for (let a; (a = queue.shift());) await one(a); }));
 
+  await Promise.all(Object.values(storeJobs));
+
   // once a day is enough for the 39-day test of the rules
   if ((batch ?? 0) === 0 && !ids && settings.backtest?.on !== today) {
     const ms = accounts.filter((a) => a.platform === "meta"), by = {};
     await Promise.all(ms.map(async (a) => { by[a.id] = Object.fromEntries(must(await db.from("radar_daily").select("*").eq("account_id", a.id).gte("date", addDays(today, -60))).map((d) => [d.date, d])); }));
     if (ms.filter((a) => Object.keys(by[a.id]).length).length >= ms.length * .8) must(await db.from("radar_settings").upsert({ key: "backtest", value: { ...backtest(ms, by, now), on: today } }));
   }
-  return { accounts: mine.length, meta: meta.length, ms: Date.now() - t0, errors };
+  return { accounts: mine.length, meta: meta.length, stores: stores.length, ms: Date.now() - t0, errors };
 }

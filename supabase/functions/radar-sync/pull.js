@@ -44,11 +44,19 @@ export async function pullMeta(acc, days, token, now) {
     events: (activity.data || []).map((e) => [e.event_time, e.event_type, e.actor_name || ""]) } };
 }
 
-/** Orders and total sales per day, last 4 days. shop = {domain, token} */
-export async function pullStore(store, shop, now) {
-  const q = "FROM sales SHOW orders, total_sales TIMESERIES day SINCE -4d UNTIL today ORDER BY day";
+async function shopql(store, shop, q) {
   const r = await fetch(`https://${shop.domain}/admin/api/2025-10/graphql.json`, { method: "POST", signal: AbortSignal.timeout(30000), headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": shop.token },
     body: JSON.stringify({ query: "query($q:String!){shopifyqlQuery(query:$q){tableData{rows}parseErrors}}", variables: { q } }) });
   const j = await r.json().catch(() => ({})), d = j.data?.shopifyqlQuery; if (!d?.tableData) throw new Error(`Shopify ${store}: ${r.status} ${JSON.stringify(j.errors || d?.parseErrors || "").slice(0, 120)}`);
-  return d.tableData.rows.map((x) => ({ store, date: String(x.day).slice(0, 10), orders: +x.orders || 0, sales: +x.total_sales || 0 }));
+  return d.tableData.rows;
+}
+/** Sales and the visitor funnel per day. shop = {domain, token} */
+export async function pullStore(store, shop, days) {
+  const span = `TIMESERIES day SINCE -${days}d UNTIL today ORDER BY day`, n = (x) => +x || 0, day = (x) => String(x.day).slice(0, 10);
+  const [sales, visits] = await Promise.all([
+    shopql(store, shop, `FROM sales SHOW orders, gross_sales, discounts, returns, total_sales ${span}`),
+    shopql(store, shop, `FROM sessions SHOW sessions, sessions_with_cart_additions, sessions_that_reached_checkout, sessions_that_completed_checkout ${span}`)]);
+  const v = Object.fromEntries(visits.map((x) => [day(x), x]));
+  return sales.map((x) => { const s = v[day(x)] || {}; return { store, date: day(x), orders: n(x.orders), sales: n(x.total_sales), gross: n(x.gross_sales), discounts: -n(x.discounts) || 0, returns: -n(x.returns) || 0,
+    sessions: n(s.sessions), carts: n(s.sessions_with_cart_additions), checkouts: n(s.sessions_that_reached_checkout), completed: n(s.sessions_that_completed_checkout) }; });
 }

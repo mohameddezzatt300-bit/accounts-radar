@@ -3,13 +3,27 @@ const sb = window.supabase.createClient(CFG.url, CFG.key), $ = (i) => document.g
 const E = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"), N = (x) => Math.round(x).toLocaleString("en-US");
 const L = { now: ["حالًا", "الإعلانات واقفة أو هتقف. أغلبها رسالة للعميل."], today: ["النهارده", "مشكلة جديدة، مترتبة بالفلوس."], wait: ["استنى", "اتعدّل قريب. متفتحوش."], scale: ["كبّر", "فوق الهدف ومستقر."], project: ["مشروع الأسبوع", "مشكلة قديمة، محتاجة جلسة شغل واحدة."], blind: ["مش شايفه", "حسابات بتاعتك من غير ربط. افتحها بإيدك."], leave: ["سيبه", "مش محتاجك النهارده."] }, ORDER = Object.keys(L);
 const DN = ["الأحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"];
-let acc = {}, state = {}, done = new Set(), bt = null, chan = null, uid = null, changed = new Set(), editing = null, timer = 0;
+let acc = {}, state = {}, done = new Set(), bt = null, chan = null, uid = null, changed = new Set(), editing = null, timer = 0, stimer = 0, shops = [], sdays = [], sspend = {};
 const cairo = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(d), must = ({ data, error }) => { if (error) throw error; return data; };
 const dm = (iso) => { const d = new Date(iso + "T12:00:00Z"); return `${DN[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`; }, plus = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
 async function load() {
   const day = cairo(), [a, s, d, m] = await Promise.all([sb.from("radar_accounts").select("*").eq("enabled", true), sb.from("radar_state").select("*"), sb.from("radar_done").select("account_id").eq("day", day), sb.from("radar_settings").select("value").eq("key", "backtest").maybeSingle()]);
-  acc = Object.fromEntries(must(a).map((x) => [x.id, x])); state = Object.fromEntries(must(s).map((x) => [x.account_id, x])); done = new Set(must(d).map((x) => x.account_id)); bt = must(m)?.value || null; draw();
+  acc = Object.fromEntries(must(a).map((x) => [x.id, x])); state = Object.fromEntries(must(s).map((x) => [x.account_id, x])); done = new Set(must(d).map((x) => x.account_id)); bt = must(m)?.value || null; draw(); loadShops().catch(fail);
+}
+async function loadShops() {
+  const t = cairo(), from = plus(t, -14), linked = Object.values(acc).filter((a) => a.store && a.platform === "meta"), [s, d, m] = await Promise.all([sb.from("radar_stores").select("*").eq("enabled", true), sb.from("radar_store_daily").select("*").gte("date", from),
+    sb.from("radar_daily").select("account_id,date,spend").in("account_id", linked.map((a) => a.id)).gte("date", from)]);
+  shops = must(s); sdays = must(d); sspend = {}; for (const x of must(m)) if (x.date >= plus(t, -7) && x.date < t) { const k = acc[x.account_id]?.store; sspend[k] = (sspend[k] || 0) + +x.spend; } drawShops();
+}
+const CU = { EGP: "جنيه", AED: "درهم", QAR: "ريال", SAR: "ريال" };
+function drawShops() {
+  const t = cairo(), sum = (id, a, b) => sdays.filter((x) => x.store === id && x.date >= a && x.date < b).reduce((o, x) => { for (const k of ["orders", "gross", "discounts", "returns", "sessions", "completed"]) o[k] += +x[k] || 0; return o; }, { orders: 0, gross: 0, discounts: 0, returns: 0, sessions: 0, completed: 0 });
+  const R = shops.map((s) => { const n = sum(s.id, t, plus(t, 1)), w = sum(s.id, plus(t, -7), t), p = sum(s.id, plus(t, -14), plus(t, -7)), net = (o) => o.gross - o.discounts; return { s, n, w, p, net, sp: sspend[s.id] || 0 }; }).sort((x, y) => y.w.orders - x.w.orders);
+  const dl = (a, b) => { if (!b) return ""; const d = Math.round((a / b - 1) * 100); return `<small class="${d > 4 ? "up" : d < -4 ? "down" : ""}"><bdi dir="ltr">${d > 0 ? "+" : ""}${d}%</bdi> عن الأسبوع اللي قبله</small>`; }, cell = (l, v, x) => `<div><small>${l}</small><b>${v}</b>${x || ""}</div>`, cv = (o) => o.sessions ? o.completed / o.sessions * 100 : 0;
+  $("shopsec").hidden = !R.length;
+  $("shops").innerHTML = R.map(({ s, n, w, p, net, sp }) => { const c = CU[s.currency] || s.currency; if (!s.updated_at) return `<div class="shop"><h3 class="n"><bdi>${E(s.name)}</bdi></h3><p class="err">لسه ما اتسحبش${s.error ? ": مفتاح المتجر مش على Supabase أو مش شغال" : ""}.</p></div>`;
+    return `<div class="shop"><div class="n"><h3><bdi>${E(s.name)}</bdi></h3><small>${c}</small></div>${cell("النهارده", `${N(n.orders)} أوردر`, `<small>${N(net(n))} ${c}</small>`)}${cell("أوردرات 7 أيام", N(w.orders), dl(w.orders, p.orders))}${cell("مبيعات 7 أيام", N(net(w)), dl(net(w), net(p)))}${cell("مرتجع وإلغاء", N(w.returns), net(w) ? `<small>${Math.round(w.returns / net(w) * 100)}% من المبيعات</small>` : "")}${cell("معدل الشراء", cv(w).toFixed(1) + "%", `<small>كان ${cv(p).toFixed(1)}%، من ${N(w.sessions)} زيارة</small>`)}${cell("ROAS قبل المرتجع", sp ? (net(w) / sp).toFixed(1) : "مفيش صرف", sp && w.orders ? `<small>صرف Meta ${N(sp)}، الأوردر بـ ${N(sp / w.orders)}</small>` : "")}${s.error ? `<p class="err">آخر سحب من Shopify فشل، والأرقام من قبله.</p>` : ""}</div>`; }).join("");
 }
 const rows = () => Object.values(state).filter((r) => acc[r.account_id] && L[r.lane]).map((r) => ({ ...r, id: r.account_id, name: acc[r.account_id].name, team: acc[r.account_id].team, a: acc[r.account_id] })).sort((x, y) => ORDER.indexOf(x.lane) - ORDER.indexOf(y.lane) || y.risk - x.risk || y.per_day - x.per_day);
 
@@ -46,6 +60,7 @@ function listen() {
   if (chan) sb.removeChannel(chan); let first = true;
   chan = sb.channel("radar").on("postgres_changes", { event: "*", schema: "public", table: "radar_state" }, (p) => { const r = p.new; if (!r?.account_id) return; const o = state[r.account_id]; if (!o || o.lane !== r.lane || o.why !== r.why) changed.add(r.account_id); state[r.account_id] = r; soon(); })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "radar_done" }, (p) => { if (p.new.day === cairo()) { done.add(p.new.account_id); soon(); } })
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "radar_stores" }, () => { clearTimeout(stimer); stimer = setTimeout(() => loadShops().catch(fail), 1500); })
     .subscribe((s) => { const on = s === "SUBSCRIBED"; $("live").className = on ? "on" : ""; $("live").textContent = on ? "متصل لحظيًا" : "بيتوصل"; if (on && !first) load().catch(fail); if (on) first = false; });
 }
 const fail = (e) => { $("s").textContent = "حصلت مشكلة في التحميل: " + (e?.message || e); };
@@ -64,5 +79,5 @@ $("lf").onsubmit = async (e) => { e.preventDefault(); $("le").textContent = ""; 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && uid) load().catch(fail); });
 setInterval(tick, 30000);
 $("steps").innerHTML = [["10 د", "افتح الرادار", "اقرا أول خانتين بس. متفتحش Ads Manager قبلها."], ["25 د", "حالًا", "رسايل الشحن والدفع، وأي حساب واقف."], ["55 د", "النهارده", "الإنذار الجديد 15 دقيقة، والمكمّل 5. تعديل واحد في كل أكونت."], ["85 د", "3 جلسات عميقة", "كريتيف أو عرض أو صفحة. ده الشغل اللي بيكبّر النتيجة."], ["30 د", "العملاء", "تحديث سطرين لكل عميل اتعمل عنده تعديل النهارده."]].map((x) => `<div><strong>${x[0]}</strong><p><b>${x[1]}</b>${x[2]}</p></div>`).join("");
-sb.auth.onAuthStateChange((ev, ses) => { const id = ses?.user?.id || null; $("login").hidden = !!id; $("app").hidden = !id; if (id === uid) return; uid = id; if (id) setTimeout(() => { load().catch(fail); listen(); }, 0); else { if (chan) sb.removeChannel(chan); chan = null; acc = {}; state = {}; done.clear(); $("lanes").innerHTML = $("map").innerHTML = ""; } });
+sb.auth.onAuthStateChange((ev, ses) => { const id = ses?.user?.id || null; $("login").hidden = !!id; $("app").hidden = !id; if (id === uid) return; uid = id; if (id) setTimeout(() => { load().catch(fail); listen(); }, 0); else { if (chan) sb.removeChannel(chan); chan = null; acc = {}; state = {}; done.clear(); $("lanes").innerHTML = $("map").innerHTML = $("shops").innerHTML = ""; shops = []; sdays = []; } });
 }
