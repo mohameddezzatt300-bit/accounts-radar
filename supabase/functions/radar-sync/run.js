@@ -54,7 +54,7 @@ export async function run(db, env, { batch, of, ids } = {}, now = new Date()) {
     try { const x = await pullAds(a, env.meta, now); return { cause: { at: now.toISOString(), on: today, ...cause(x.a, x.b, a, new Set(p.live.on)) } }; }
     catch (e) { errors.push(`${a.id} ads: ${e.message}`); return {}; } // the card itself is still right without it
   };
-  const queue = mine.sort((x, y) => String(old[x.id]?.at || "").localeCompare(String(old[y.id]?.at || ""))); await Promise.all(Array.from({ length: 5 }, async () => { for (let a; (a = queue.shift());) await one(a); }));
+  const queue = [...mine].sort((x, y) => String(old[x.id]?.at || "").localeCompare(String(old[y.id]?.at || ""))); await Promise.all(Array.from({ length: 5 }, async () => { for (let a; (a = queue.shift());) await one(a); }));
 
   await Promise.all(Object.values(storeJobs));
 
