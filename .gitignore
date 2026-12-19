@@ -1,0 +1,7 @@
+# Client names, targets and secrets never go to GitHub
+private/
+*.env
+.env*
+node_modules/
+.DS_Store
+supabase/.temp/

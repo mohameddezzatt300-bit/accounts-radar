@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src https://*.supabase.co wss://*.supabase.co; base-uri 'none'; form-action 'none'">
+<title>رادار الأكونتات</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="login" id="login" hidden><form id="lf"><h1>رادار الأكونتات</h1><label>الإيميل<input id="em" type="email" autocomplete="username" dir="ltr" required></label><label>الباسورد<input id="pw" type="password" autocomplete="current-password" dir="ltr" required></label><button>ادخل</button><p id="le" role="alert"></p></form></div>
+<div id="app" hidden>
+<header class="band"><div class="in"><div class="bar"><div><span id="live">بيتوصل</span><span id="ago"></span></div><div><button id="rf" type="button">حدّث دلوقتي</button><button id="out" type="button">خروج</button></div></div><h1 id="t">بيحمّل</h1><p id="s"></p><nav class="map" id="map" aria-label="كل الأكونتات"></nav></div></header>
+<main>
+<section class="band"><div class="in" id="lanes"></div></section>
+<section class="band soft"><div class="in">
+<h2>المعادلة</h2>
+<p class="eq">الأولوية = صرف اليوم × نسبة البعد عن الهدف</p>
+<p class="sub">النتيجة بالجنيه: كام جنيه في اليوم بيتصرف في غير مكانه. رقم واحد بيقارن أكونت كبير بأكونت صغير.</p>
+<div class="two"><ul class="rules">
+<li><b>اللي هيقف بيسبق أي حاجة.</b> رصيد خلصان أو دفعة متأخرة أو إعلانات مقفولة، مهما كان الأكونت صغير.</li>
+<li><b>لازم التغيير يكون أكبر من الصدفة.</b> آخر 3 أيام كاملة قصاد الـ14 يوم اللي قبلهم، مع اختبار إحصائي.</li>
+<li><b>بعد أي تعديل، 72 ساعة من غير لمس.</b> إلا لو النتيجة بقت أسوأ مرتين.</li>
+<li><b>المشكلة القديمة مشروع، مش إنذار.</b> بتاخد جلسة واحدة في الأسبوع بدل ما تشغلك كل يوم.</li>
+<li><b>أقل من 200 جنيه في اليوم</b> يستنى المراجعة الأسبوعية.</li>
+</ul><div><div class="bt" id="bt" role="img"></div><p class="key"><span class="k1">إنذار مكمّل من اليوم اللي قبله</span><span class="k2">إنذار جديد</span></p><p id="btx"></p></div></div>
+</div></section>
+<section class="band"><div class="in">
+<h2>يومك مع 30 أكونت: حوالي 3 ساعات ونص</h2>
+<p class="sub">الدقايق تقدير مني، مش قياس. سجّل وقتك أول أسبوعين ونعدّلها.</p>
+<div class="steps" id="steps"></div>
+</div></section>
+<section class="band soft"><div class="in">
+<h2>الجلسات العميقة الأسبوع ده</h2>
+<p class="sub">A (فوق 4,000 جنيه/يوم) كل أسبوع، B (من 1,000 لـ 4,000) كل أسبوعين، C (أقل من 1,000) مرة في الشهر. الترتيب بالمشكلة الأقدم وبعدها الكريتيف الأقدم.</p>
+<div class="week" id="week"></div>
+</div></section>
+<section class="band"><div class="in">
+<p class="sub">المصدر: Meta Ads، و Shopify للمتاجر المتوصلة. السحب كل 5 دقايق، لكن Meta نفسها بتتأخر شوية في تسجيل الأرقام، ونتايج آخر 3 أيام ممكن تزيد. الدرهم والريال محسوبين بـ 13 جنيه تقريبًا، للترتيب بس.</p>
+</div></section>
+</main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

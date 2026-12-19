@@ -1,0 +1,10 @@
+# Accounts radar
+
+A private daily board for a media buyer with many ad accounts. It puts every account in one lane (now, today, wait, scale, project, leave) and ranks them by money at risk per day.
+
+- `docs/` the page, served by GitHub Pages. It holds no data: everything loads after sign-in.
+- `supabase/migrations/` tables, row level security, live updates and the 5-minute schedule.
+- `supabase/functions/radar-sync/` reads Meta Ads and Shopify (read-only), applies the rules in `engine.js`, saves the result.
+- Account names, targets and keys are not in this repository.
+
+Priority = daily spend × distance from target. Change a target on the page; change a rule in `engine.js`.
