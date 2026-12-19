@@ -1,4 +1,4 @@
-// Called every 5 minutes by the cron job, and by the Refresh button of a signed-in member.
+// Called every 5 minutes by the cron job, and by the Refresh button of the owner (a viewer cannot start a pull).
 import { withSupabase } from "npm:@supabase/server@1";
 import { run } from "./run.js";
 
@@ -7,7 +7,7 @@ export default {
     const db = ctx.supabaseAdmin;
     let ok = false;
     if (ctx.authMode === "user" && ctx.userClaims?.id) {
-      const { data } = await db.from("radar_members").select("user_id").eq("user_id", ctx.userClaims.id).maybeSingle();
+      const { data } = await db.from("radar_members").select("user_id").eq("user_id", ctx.userClaims.id).is("view_team", null).maybeSingle();
       ok = !!data;
     } else {
       const secret = req.headers.get("x-radar-cron");

@@ -1,4 +1,4 @@
-# Accounts radar
+# ScaleOS
 
 A private daily board for a media buyer with many ad accounts. It puts every account in one lane (now, today, wait, scale, project, leave) and ranks them by money at risk per day.
 

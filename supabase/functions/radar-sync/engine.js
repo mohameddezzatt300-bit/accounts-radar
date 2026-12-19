@@ -2,7 +2,7 @@
 // Priority = daily spend x how far the result is from its target, in EGP.
 const RK = { purchases: "purchases", messages: "messages", engagement: "engagement", likes: "likes", clicks: "clicks", leads: "leads" };
 export const FX = { EGP: 1, AED: 13, QAR: 13, SAR: 12.7 }; // approximate, used only to rank accounts against each other
-const UNIT = { purchases: "الأوردر", messages: "المحادثة", engagement: "التفاعل", likes: "اللايك", clicks: "الكليك", leads: "الـ lead" };
+const UNIT = { ar: { purchases: "الأوردر", messages: "المحادثة", engagement: "التفاعل", likes: "اللايك", clicks: "الكليك", leads: "الـ lead" }, en: { purchases: "order", messages: "conversation", engagement: "engagement", likes: "like", clicks: "click", leads: "lead" } };
 const CUR = { EGP: "جنيه", AED: "درهم", QAR: "ريال", SAR: "ريال" };
 const EDIT = ["budget", "run_status", "create_ad", "creative", "targeting", "bid", "create_campaign"];
 const TZ = "Africa/Cairo", DAY = 864e5;
@@ -11,6 +11,7 @@ export const addDays = (iso, n) => new Date(Date.parse(iso + "T00:00:00Z") + n *
 export const local = (d) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, dm: `${p.day}/${p.month}`, hm: `${p.hour}:${p.minute}`, hours: +p.hour + p.minute / 60 }; };
 export const fmt = (x) => Math.abs(x) >= 100 ? Math.round(x).toLocaleString("en-US") : Math.abs(x) >= 1 ? String(+x.toFixed(1)) : x === 0 ? "0" : x.toFixed(2);
 const daysAr = (d) => d < .9 ? "أقل من يوم" : d < 1.3 ? "حوالي يوم" : d < 1.8 ? "حوالي يوم ونص" : d < 2.5 ? "حوالي يومين" : `حوالي ${Math.round(d)} أيام`;
+const daysEn = (d) => d < .9 ? "less than a day" : d < 1.3 ? "about a day" : d < 1.8 ? "about a day and a half" : d < 2.5 ? "about two days" : `about ${Math.round(d)} days`;
 
 function erf(x) { const s = Math.sign(x); x = Math.abs(x); const t = 1 / (1 + .3275911 * x); return s * (1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x)); }
 function cdf(k, lam) { if (lam > 400) return .5 * (1 + erf((k + .5 - lam) / Math.sqrt(2 * lam))); let t = Math.exp(-lam), s = t; for (let i = 1; i <= Math.floor(k); i++) { t *= lam / i; s += t; } return Math.min(1, s); }
@@ -35,54 +36,60 @@ export function signal(day, end, kpi, bar) {
 }
 
 /** acc: radar_accounts row · daily: rows · live: {currency,status,cap,spent,full3,ads,newest,bad[],events[]} · store: {orders,sales,spend}|null over the last 3 full days */
-export function classify(acc, daily, live, store, now, owner) {
-  if (acc.platform === "manual") return { lane: "blind", why: acc.note, next_step: acc.next_step || null, message: null, facts: "", today: "", minutes: 0, risk: 0, per_day: 0, chronic: 0, creative_age: null, free_at: null };
+export function classify(...x) {
+  const ar = card("ar", ...x), { why, next_step, message, facts, today } = card("en", ...x);
+  return { ...ar, en: { why, next_step, message, facts, today } };
+}
+
+function card(lang, acc, daily, live, store, now, owner) {
+  const t = (ar, en) => lang === "en" ? en : ar, note = t(acc.note, acc.note_en || acc.note), days = t(daysAr, daysEn);
+  if (acc.platform === "manual") return { lane: "blind", why: note, next_step: t(acc.next_step, acc.next_step_en || acc.next_step) || null, message: null, facts: "", today: "", minutes: 0, risk: 0, per_day: 0, chronic: 0, creative_age: null, free_at: null };
   const T = local(now), yest = addDays(T.date, -1), day = Object.fromEntries(daily.map((x) => [x.date, x])), bar = acc.bar_metric && +acc.bar_value ? { metric: acc.bar_metric, value: +acc.bar_value } : null;
-  const s = signal(day, yest, acc.kpi, bar), { a, b } = s, u = UNIT[acc.kpi], c = CUR[live.currency] || live.currency, fx = FX[live.currency] || 1, n = fmt;
+  const s = signal(day, yest, acc.kpi, bar), { a, b } = s, u = UNIT[lang][acc.kpi], c = t(CUR[live.currency], null) || live.currency, fx = FX[live.currency] || 1, n = (x) => x == null ? "" : fmt(x); // both languages are built each time, so a missing number must not throw
   const pace = live.full3 / 3, perDay = a.sp / 3 * fx, left = live.cap ? live.cap - live.spent : null, dl = left !== null && pace > 0 ? left / pace : null;
   const human = live.events.filter((e) => e[2] && e[2] !== "Meta" && EDIT.some((k) => e[1].includes(k)));
   const edited = human.length ? new Date(human[0][0].replace(/\+0000$/, "Z")) : null, hrs = edited ? (now - edited) / 36e5 : 1e4, cool = hrs < 72, free = edited ? new Date(+edited + 72 * 36e5) : null;
-  const stopper = human.find((e) => e[1].includes("run_status"))?.[2] || null, ed = edited ? local(edited).dm : "", fr = free ? `${local(free).dm} الساعة ${local(free).hm}` : "";
+  const stopper = human.find((e) => e[1].includes("run_status"))?.[2] || null, ed = edited ? local(edited).dm : "", fr = free ? `${local(free).dm} ${t("الساعة", "at")} ${local(free).hm}` : "";
   const cpr = a.n ? a.sp / a.n : null, was = b.n ? b.sp / b.n : null, age = live.newest ? Math.round((Date.parse(T.date) - Date.parse(live.newest.slice(0, 10))) / DAY) : null;
   const td = day[T.date] || {}, tsp = +td.spend || 0, tn = +td[RK[acc.kpi]] || 0, last = daily.filter((x) => +x.spend > 5).map((x) => x.date).sort().pop(), idle = last ? Math.round((Date.parse(T.date) - Date.parse(last)) / DAY) : null;
   const bad = live.bad.length, slow = T.hours >= 12 && s.y.sp > 20 && live.ads > 0 && tsp < .15 * s.avg7 * T.hours / 24, roas3 = a.sp ? a.val / a.sp : 0;
   let risk = perDay * Math.min(1, Math.max(s.gap, s.lvl3 > 1 ? 1 - 1 / s.lvl3 : 0)), lane = "", why = "", next = null, msg = null, min = 0;
-  const topup = dl !== null ? `مساء الخير، محتاجين نشحن حساب الإعلانات عشان الحملات متقفش. الرصيد الحالي ${n(left)} ${c} وبنصرف حوالي ${n(pace)} في اليوم.` : null;
+  const topup = dl !== null ? t(`مساء الخير، محتاجين نشحن حساب الإعلانات عشان الحملات متقفش. الرصيد الحالي ${n(left)} ${c} وبنصرف حوالي ${n(pace)} في اليوم.`, `Hi, we need to top up the ad account so the campaigns don't stop. The current balance is ${n(left)} ${c} and we spend about ${n(pace)} a day.`) : null;
 
-  if (!last || idle > 21) { lane = "leave"; why = acc.note || (last ? `مفيش صرف من ${idle} يوم.` : "مفيش صرف مسجّل."); risk = 0; }
-  else if (dl !== null && dl <= 2) { lane = "now"; min = 5; risk = pace * fx; why = `فاضل ${n(left)} ${c} في حد الصرف، ` + (dl < .5 ? "يعني ساعات والإعلانات تقف." : `يعني ${daysAr(dl)}.`); next = "ابعت للعميل يشحن قبل أي تعديل."; msg = topup; }
-  else if (slow && !(stopper === owner && hrs < 48 && !bad)) { lane = "now"; min = 10; risk = s.avg7 * fx; why = `الصرف وقف النهارده: ${n(tsp)} ${c} لحد ${T.hm}، والمتوسط ${n(s.avg7)} في اليوم.`; next = "افتح الإعلانات وشوف فيها رفض أو مراجعة أو إيقاف.";
-    if (bad) { why += ` السبب الأقرب: ${bad} إعلانات اترفضت من Meta في آخر 7 أيام، والكامبين لسه باين Active.`; next = "افتح سبب الرفض، وعدّل الإعلان أو اطلب مراجعة."; } }
-  else if (live.status !== 1 && perDay > 0) { lane = "now"; min = 5; risk = perDay; why = "الحساب عليه مشكلة دفع أو تقييد، ولسه كان بيصرف."; next = "كلّم العميل يسدد أو يغيّر الكارت قبل ما يتقفل."; msg = "مساء الخير، فيه دفعة على حساب الإعلانات ما اتحصّلتش من الكارت. محتاجين نسددها عشان الحملات متقفش."; }
-  else if (left !== null && left <= 1) { lane = "now"; min = 5; risk = 0; why = `حد الصرف خلص، والحساب واقف بقاله ${idle} يوم.`; next = "اسأل العميل: نشحن ونكمّل، ولا نقفل الحساب رسمي؟"; msg = `مساء الخير، رصيد حساب الإعلانات خلص والحملات واقفة من ${idle} يوم. تحبوا نشحن ونكمّل ولا نأجل؟`; }
-  else if ((live.ads === 0 || s.stop) && stopper === owner) { lane = "leave"; why = `واقف لأنك وقفته بنفسك (${ed}).`; risk = 0; }
-  else if (live.ads === 0 || s.stop) { lane = "now"; min = 10; risk = s.avg7 * fx; why = live.ads === 0 ? "مفيش ولا إعلان شغال" : `الصرف نزل امبارح لـ ${n(s.y.sp)} ${c} والمتوسط ${n(s.avg7)}`; why += live.ads === 0 && stopper ? `، والإيقاف اتعمل من حساب ${stopper} يوم ${ed}.` : "."; next = "اعرف السبب: إيقاف مقصود ولا غلطة؟"; msg = "مساء الخير، لقيت الحملات اتوقفت. ده مقصود من عندكم ولا نرجّعها؟"; }
-  if (lane === "now" && perDay > 0 && s.lvl3 > 1.2 && cpr) why += ` وكمان ${u} بـ ${n(cpr)} ${c}` + (bar.metric === "cpr" ? ` والهدف ${n(bar.value)}.` : ` و ROAS ${roas3.toFixed(1)} والهدف ${n(bar.value)}.`);
+  if (!last || idle > 21) { lane = "leave"; why = note || (last ? t(`مفيش صرف من ${idle} يوم.`, `No spend for ${idle} days.`) : t("مفيش صرف مسجّل.", "No spend on record.")); risk = 0; }
+  else if (dl !== null && dl <= 2) { lane = "now"; min = 5; risk = pace * fx; why = t(`فاضل ${n(left)} ${c} في حد الصرف، `, `${n(left)} ${c} left on the spending limit, `) + (dl < .5 ? t("يعني ساعات والإعلانات تقف.", "so the ads stop within hours.") : t(`يعني ${days(dl)}.`, `${days(dl)} of spend.`)); next = t("ابعت للعميل يشحن قبل أي تعديل.", "Ask the client to top up before any edit."); msg = topup; }
+  else if (slow && !(stopper === owner && hrs < 48 && !bad)) { lane = "now"; min = 10; risk = s.avg7 * fx; why = t(`الصرف وقف النهارده: ${n(tsp)} ${c} لحد ${T.hm}، والمتوسط ${n(s.avg7)} في اليوم.`, `Spend stalled today: ${n(tsp)} ${c} by ${T.hm}, against ${n(s.avg7)} a day.`); next = t("افتح الإعلانات وشوف فيها رفض أو مراجعة أو إيقاف.", "Open the ads and look for a rejection, a review or a pause.");
+    if (bad) { why += t(` السبب الأقرب: ${bad} إعلانات اترفضت من Meta في آخر 7 أيام، والكامبين لسه باين Active.`, ` Likely cause: Meta rejected ${bad} ad${bad > 1 ? "s" : ""} in the last 7 days, while the campaign still shows Active.`); next = t("افتح سبب الرفض، وعدّل الإعلان أو اطلب مراجعة.", "Open the rejection reason, then fix the ad or request a review."); } }
+  else if (live.status !== 1 && perDay > 0) { lane = "now"; min = 5; risk = perDay; why = t("الحساب عليه مشكلة دفع أو تقييد، ولسه كان بيصرف.", "The account has a payment problem or a restriction, and it was still spending."); next = t("كلّم العميل يسدد أو يغيّر الكارت قبل ما يتقفل.", "Ask the client to pay or change the card before it gets disabled."); msg = t("مساء الخير، فيه دفعة على حساب الإعلانات ما اتحصّلتش من الكارت. محتاجين نسددها عشان الحملات متقفش.", "Hi, a payment on the ad account did not go through on the card. We need to settle it so the campaigns don't stop."); }
+  else if (left !== null && left <= 1) { lane = "now"; min = 5; risk = 0; why = t(`حد الصرف خلص، والحساب واقف بقاله ${idle} يوم.`, `The spending limit is used up, and nothing has run for ${idle} days.`); next = t("اسأل العميل: نشحن ونكمّل، ولا نقفل الحساب رسمي؟", "Ask the client: top up and continue, or close the account?"); msg = t(`مساء الخير، رصيد حساب الإعلانات خلص والحملات واقفة من ${idle} يوم. تحبوا نشحن ونكمّل ولا نأجل؟`, `Hi, the ad account balance has run out and the campaigns have been off for ${idle} days. Would you like to top up and continue, or hold for now?`); }
+  else if ((live.ads === 0 || s.stop) && stopper === owner) { lane = "leave"; why = t(`واقف لأنك وقفته بنفسك (${ed}).`, `Off because you paused it yourself (${ed}).`); risk = 0; }
+  else if (live.ads === 0 || s.stop) { lane = "now"; min = 10; risk = s.avg7 * fx; why = live.ads === 0 ? t("مفيش ولا إعلان شغال", "No ad is running") : t(`الصرف نزل امبارح لـ ${n(s.y.sp)} ${c} والمتوسط ${n(s.avg7)}`, `Spend fell to ${n(s.y.sp)} ${c} yesterday, against ${n(s.avg7)} a day`); why += live.ads === 0 && stopper ? t(`، والإيقاف اتعمل من حساب ${stopper} يوم ${ed}.`, `. It was paused from ${stopper}'s login on ${ed}.`) : "."; next = t("اعرف السبب: إيقاف مقصود ولا غلطة؟", "Find out why: was the pause intended or a mistake?"); msg = t("مساء الخير، لقيت الحملات اتوقفت. ده مقصود من عندكم ولا نرجّعها؟", "Hi, I noticed the campaigns were paused. Was that intended, or should we turn them back on?"); }
+  if (lane === "now" && perDay > 0 && s.lvl3 > 1.2 && cpr) why += t(` وكمان ${u} بـ ${n(cpr)} ${c}`, ` Also, cost per ${u} is ${n(cpr)} ${c}`) + (bar.metric === "cpr" ? t(` والهدف ${n(bar.value)}.`, ` against a target of ${n(bar.value)}.`) : t(` و ROAS ${roas3.toFixed(1)} والهدف ${n(bar.value)}.`, ` and ROAS is ${roas3.toFixed(1)} against a target of ${n(bar.value)}.`));
 
   if (!lane) {
     let extra = "", floorHit = false;
     if (store && store.orders) {
-      extra = ` المتجر: ${n(store.orders)} أوردر في 3 أيام، الأوردر بـ ${n(store.spend / store.orders)} ${c}.`;
-      if (+acc.store_roas_floor && store.spend) { const f = +acc.store_roas_floor, r = store.sales / store.spend; s.fresh = 0; floorHit = r < f; risk = store.spend / 3 * fx * Math.max(0, 1 - r / f); extra = ` ROAS المتجر ${r.toFixed(1)}، والحد بتاعك ${n(f)}.` + (acc.note ? ` ${acc.note}` : ""); }
+      extra = t(` المتجر: ${n(store.orders)} أوردر في 3 أيام، الأوردر بـ ${n(store.spend / store.orders)} ${c}.`, ` Store: ${n(store.orders)} orders in 3 days at ${n(store.spend / store.orders)} ${c} each.`);
+      if (+acc.store_roas_floor && store.spend) { const f = +acc.store_roas_floor, r = store.sales / store.spend; s.fresh = 0; floorHit = r < f; risk = store.spend / 3 * fx * Math.max(0, 1 - r / f); extra = t(` ROAS المتجر ${r.toFixed(1)}، والحد بتاعك ${n(f)}.`, ` Store ROAS is ${r.toFixed(1)}, and your floor is ${n(f)}.`) + (note ? ` ${note}` : ""); }
     }
-    const warn = dl !== null && dl <= 5 ? ` وحد الصرف يكفّي ${daysAr(dl)} بس.` : "", own = +acc.store_roas_floor && store; if (warn) msg = topup;
+    const warn = dl !== null && dl <= 5 ? t(` وحد الصرف يكفّي ${days(dl)} بس.`, ` The spending limit covers only ${days(dl)}.`) : "", own = +acc.store_roas_floor && store; if (warn) msg = topup;
     let w2 = "";
-    if (a.sp > 0 && !a.n) w2 = "صرف من غير ولا نتيجة في آخر 3 أيام.";
-    else if (s.fresh) w2 = `تكلفة ${u} زادت من ${n(was)} لـ ${n(cpr)} ${c} في آخر 3 أيام.`;
-    else if (bar && s.lvl3 > 1.2) w2 = bar.metric === "cpr" ? `${u} بـ ${n(cpr)} ${c} والهدف ${n(bar.value)}.` : `${u} بـ ${n(cpr)} ${c}، و ROAS ${roas3.toFixed(1)} والهدف ${n(bar.value)}.`;
-    const isBad = own ? floorHit : s.fresh || (bar && s.lvl3 > 1.2) || (a.sp > 0 && !a.n && s.ratio >= 1.25);
-    if (isBad && risk < 200) { lane = "leave"; why = w2 + " المبلغ صغير، يستنى المراجعة الأسبوعية."; }
-    else if (isBad && cool && s.ratio < 2 && s.lvl3 < 3) { lane = "wait"; min = 1; why = (own ? "" : w2) + extra + ` اتعدّل ${ed}.`; next = `متلمسوش قبل ${fr}، التعديل لسه بياخد وقته.`; }
-    else if (s.fresh) { lane = "today"; min = 15; why = w2 + extra; next = s.ratio < 1.5 ? "شوف أنهي كامبين رفع المتوسط، وقلّله بس." : s.ratio >= 3 && acc.kpi === "purchases" && a.n < 5 ? "اختبر أوردر على الموقع والبيكسل الأول، وبعدها الإعلانات." : "ارجع لآخر تعديل في الميزانية أو الإعلانات، وقلّل الزيادة لحد ما التكلفة ترجع."; }
-    else if (isBad) { lane = "project"; min = 45; why = w2 + extra + " المشكلة قديمة مش جديدة."; next = "مش محتاج فتحة كل يوم. محتاج جلسة شغل واحدة: عرض أو كريتيف أو صفحة."; }
-    else if (s.up && acc.bar_source && acc.kpi === "purchases") { lane = cool ? "wait" : "scale"; min = cool ? 1 : 5; risk = 0; why = bar.metric === "roas" ? `ROAS ${roas3.toFixed(1)} في 3 أيام والهدف ${n(bar.value)}.` : `${u} بـ ${n(cpr)} ${c} والهدف ${n(bar.value)}.`; next = cool ? `كويس، بس اتعدّل ${ed}. ينفع يتزوّد بعد ${fr}.` : warn ? "اشحن الأول، وبعدها زوّد 15–20%." : "زوّد 15–20% خطوة واحدة."; }
-    else { lane = "leave"; why = "ماشي في مستواه الطبيعي."; risk = 0; }
-    why += warn; if (bad) why += ` وفيه ${bad} إعلانات مرفوضة من Meta.`;
-    if (lane === "today" && tn >= 5 && tsp / tn <= .6 * cpr && tsp / tn <= 1.1 * was) next = `النهارده أحسن (${u} بـ ${n(tsp / tn)}). راجع آخر اليوم قبل ما تقلّل حاجة.`;
+    if (a.sp > 0 && !a.n) w2 = t("صرف من غير ولا نتيجة في آخر 3 أيام.", "Spend with no results in the last 3 days.");
+    else if (s.fresh) w2 = t(`تكلفة ${u} زادت من ${n(was)} لـ ${n(cpr)} ${c} في آخر 3 أيام.`, `Cost per ${u} rose from ${n(was)} to ${n(cpr)} ${c} in the last 3 days.`);
+    else if (bar && cpr && s.lvl3 > 1.2) w2 = bar.metric === "cpr" ? t(`${u} بـ ${n(cpr)} ${c} والهدف ${n(bar.value)}.`, `Cost per ${u} is ${n(cpr)} ${c} against a target of ${n(bar.value)}.`) : t(`${u} بـ ${n(cpr)} ${c}، و ROAS ${roas3.toFixed(1)} والهدف ${n(bar.value)}.`, `Cost per ${u} is ${n(cpr)} ${c}, and ROAS is ${roas3.toFixed(1)} against a target of ${n(bar.value)}.`);
+    const isBad = own ? floorHit : s.fresh || (bar && cpr && s.lvl3 > 1.2) || (a.sp > 0 && !a.n && s.ratio >= 1.25);
+    if (isBad && risk < 200) { lane = "leave"; why = w2 + t(" المبلغ صغير، يستنى المراجعة الأسبوعية.", " The amount is small, so it waits for the weekly review."); }
+    else if (isBad && cool && s.ratio < 2 && s.lvl3 < 3) { lane = "wait"; min = 1; why = (own ? "" : w2) + extra + t(` اتعدّل ${ed}.`, ` Edited on ${ed}.`); next = t(`متلمسوش قبل ${fr}، التعديل لسه بياخد وقته.`, `Leave it until ${fr}. The edit still needs time.`); }
+    else if (s.fresh) { lane = "today"; min = 15; why = w2 + extra; next = s.ratio < 1.5 ? t("شوف أنهي كامبين رفع المتوسط، وقلّله بس.", "Find the campaign that raised the average, and cut only that one.") : s.ratio >= 3 && acc.kpi === "purchases" && a.n < 5 ? t("اختبر أوردر على الموقع والبيكسل الأول، وبعدها الإعلانات.", "Place a test order to check the site and pixel first, then the ads.") : t("ارجع لآخر تعديل في الميزانية أو الإعلانات، وقلّل الزيادة لحد ما التكلفة ترجع.", "Go back to the last budget or ad change, and trim the increase until cost recovers."); }
+    else if (isBad) { lane = "project"; min = 45; why = w2 + extra + t(" المشكلة قديمة مش جديدة.", " This is an old problem, not a new one."); next = t("مش محتاج فتحة كل يوم. محتاج جلسة شغل واحدة: عرض أو كريتيف أو صفحة.", "No need to open it daily. It needs one work session: offer, creative or landing page."); }
+    else if (s.up && acc.bar_source && acc.kpi === "purchases") { lane = cool ? "wait" : "scale"; min = cool ? 1 : 5; risk = 0; why = bar.metric === "roas" ? t(`ROAS ${roas3.toFixed(1)} في 3 أيام والهدف ${n(bar.value)}.`, `ROAS is ${roas3.toFixed(1)} over 3 days against a target of ${n(bar.value)}.`) : t(`${u} بـ ${n(cpr)} ${c} والهدف ${n(bar.value)}.`, `Cost per ${u} is ${n(cpr)} ${c} against a target of ${n(bar.value)}.`); next = cool ? t(`كويس، بس اتعدّل ${ed}. ينفع يتزوّد بعد ${fr}.`, `Doing well, but edited on ${ed}. You can raise it after ${fr}.`) : warn ? t("اشحن الأول، وبعدها زوّد 15–20%.", "Top up first, then raise it 15–20%.") : t("زوّد 15–20% خطوة واحدة.", "Raise it 15–20% in one step."); }
+    else { lane = "leave"; why = a.sp ? t("ماشي في مستواه الطبيعي.", "Running at its normal level.") : t(`مفيش صرف من ${idle} يوم.`, `No spend for ${idle} days.`); risk = 0; }
+    why += warn; if (bad) why += t(` وفيه ${bad} إعلانات مرفوضة من Meta.`, ` Meta rejected ${bad} ad${bad > 1 ? "s" : ""}.`);
+    if (lane === "today" && tn >= 5 && tsp / tn <= .6 * cpr && tsp / tn <= 1.1 * was) next = t(`النهارده أحسن (${u} بـ ${n(tsp / tn)}). راجع آخر اليوم قبل ما تقلّل حاجة.`, `Today looks better (${n(tsp / tn)} per ${u}). Check again tonight before you cut anything.`);
   }
   return { lane, why: why.trim(), next_step: next, message: msg, minutes: min, risk: Math.round(risk), per_day: Math.round(perDay), chronic: Math.round(perDay * s.chronic), creative_age: age, free_at: cool && free ? free.toISOString() : null,
-    facts: a.sp ? `صرف ${n(a.sp / 3)} ${c}/يوم` + (cpr ? ` · ${u} بـ ${n(cpr)}` + (was ? ` (كان ${n(was)})` : "") : "") : "مفيش صرف في آخر 3 أيام",
-    today: tsp ? `النهارده لحد ${T.hm}: صرف ${n(tsp)} ${c}، والنتايج ${Math.round(tn).toLocaleString("en-US")}` : "" };
+    facts: a.sp ? t(`صرف ${n(a.sp / 3)} ${c}/يوم`, `${n(a.sp / 3)} ${c}/day spend`) + (cpr ? t(`، ${u} بـ ${n(cpr)}`, `, ${n(cpr)} per ${u}`) + (was ? t(` (كان ${n(was)})`, ` (was ${n(was)})`) : "") : "") : t("مفيش صرف في آخر 3 أيام", "No spend in the last 3 days"),
+    today: tsp ? t(`النهارده لحد ${T.hm}: صرف ${n(tsp)} ${c}، والنتايج ${Math.round(tn).toLocaleString("en-US")}`, `Today by ${T.hm}: ${n(tsp)} ${c} spend, ${Math.round(tn).toLocaleString("en-US")} result${Math.round(tn) === 1 ? "" : "s"}`) : "" };
 }
 
 /** How many accounts the performance rules would have raised on each of the last 39 full days. */
