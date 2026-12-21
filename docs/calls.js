@@ -1,5 +1,5 @@
 // The call on every campaign, and what the numbers say about every ad. Cost and results make the call; views and clicks only explain it.
-import { S, E, F, t, ro, cairo, plus, dm, unit, curName, period, health, metrics } from "./core.js?v=20261225";
+import { S, E, F, t, ro, cairo, plus, dm, unit, curName, period, health, metrics } from "./core.js?v=20261226";
 const DAY = 864e5, rate = (a, b) => b ? a / b : null, pct = (x) => Math.round(Math.abs(x) * 100) + "%", drop = (a, b) => a !== null && b ? a / b - 1 : null;
 const some = (n) => t(`${n} ${n > 10 ? "نتيجة" : "نتايج"}`, `${n} results`), RULE = { scale: .85, hold: 1.15, fix: 1.25, stop: 2, sample: 30, least: 10, days: 7, rest: 72, room: 1.22 };
 export const CALL = { scale: "Scale", hold: "Hold", look: "Investigate", stop: "Stop" };
