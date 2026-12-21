@@ -67,3 +67,15 @@ export async function detail(acc, since, until, token) {
   const money = (x) => ({ b: (+x.daily_budget || +x.lifetime_budget || 0) / 100, ...(!+x.daily_budget && +x.lifetime_budget && { life: true }) });
   return { cur, prev, ads: Object.fromEntries(ads.map((x) => [x.id, [x.effective_status, x.created_time?.slice(0, 10)]])), sets: Object.fromEntries(sets.map((x) => [x.id, money(x)])), camps: Object.fromEntries(camps.map((x) => [x.id, money(x)])) };
 }
+
+/** One test, read from its own campaign or ad set, from its first day to its deadline. Clicks and views are kept apart. */
+export async function reading(acc, test, log, token, now) {
+  const today = cairo(now), until = test.deadline < today ? test.deadline : today, types = TYPES[acc.kpi], o = { sp: 0, n: 0, val: 0, nc: 0, valc: 0, im: 0, ck: 0 }; if (test.started > today) return null;
+  const [rows, me] = await Promise.all([all(`${test.object_id}/insights`, { level: "ad", time_range: JSON.stringify({ since: test.started, until }), limit: "300", fields: "adset_id,ad_id,ad_name,spend,impressions,inline_link_clicks,actions,action_values", action_attribution_windows: JSON.stringify(["default", "7d_click"]) }, token), get(G + `${test.object_id}?fields=effective_status,account_id`, token)]); if (String(me.account_id) !== String(acc.id)) throw new Error("The test points at another account");
+  const click = (l) => (l || []).map((a) => ({ action_type: a.action_type, value: a["7d_click"] || 0 })), res = (l) => acc.kpi === "leads" ? Math.max(...types.map((x) => act(l, x))) : pick(l, ...types); let top = null;
+  for (const r of rows) { const sp = +r.spend || 0; o.sp += sp; o.im += +r.impressions || 0; o.ck += +r.inline_link_clicks || 0; o.n += acc.kpi === "clicks" ? +r.inline_link_clicks || 0 : res(r.actions); o.nc += res(click(r.actions)); o.val += pick(r.action_values, ...types); o.valc += pick(click(r.action_values), ...types); if (!top || sp > top.sp) top = { sp, name: clean(r.ad_name) }; }
+  const mine = new Set([test.object_id, ...rows.flatMap((r) => [r.adset_id, r.ad_id])]), touched = log.filter((e) => mine.has(e.id) && e.what !== "new" && !(e.id === test.object_id && /^(on|off)$/.test(e.what)) && cairo(new Date(e.at)) > test.started && cairo(new Date(e.at)) <= until);
+  // Meta's change log reaches back 14 days, so an older start keeps the count it had, or says it is not known
+  const seen = Date.parse(test.started) > now - 13 * DAY, was = test.live?.edits ?? null, changed = seen ? touched.length : was === null ? null : Math.max(was, touched.length);
+  return { ...o, ads: rows.filter((r) => +r.spend > 0).length, top: top && o.sp ? { name: top.name, share: Math.round(top.sp / o.sp * 100) } : null, edits: changed, on: me.effective_status === "ACTIVE", until, at: now.toISOString() };
+}
