@@ -1,7 +1,7 @@
 // Shell: route, draw, live updates and clicks. Numbers are in core.js, screens in views.js.
-import { S, sb, $, E, N, F, t, ro, must, store, cairo, plus, dm, load, brands, loadDetail, dkey, letter, weekKey, unit } from "./core.js?v=20261224";
-import { V, filters, trend } from "./views.js?v=20261224";
-import { formValues, read } from "./tests.js?v=20261224";
+import { S, sb, $, E, N, F, t, ro, must, store, cairo, plus, dm, load, brands, loadDetail, dkey, letter, weekKey, unit } from "./core.js?v=20261225";
+import { V, filters, trend } from "./views.js?v=20261225";
+import { formValues, read } from "./tests.js?v=20261225";
 let last = "", timer = 0, chan = null;
 const toast = (s) => { const b = $("toast"); b.textContent = s; b.className = "on"; clearTimeout(toast.t); toast.t = setTimeout(() => (b.className = ""), 3500); }, fail = (e) => toast(t("حصلت مشكلة في التحميل: ", "Loading failed: ") + (e?.message || e)), unsaved = () => toast(t("ما اتحفظش، جرّب تاني.", "Not saved. Try again."));
 const route = () => { const [v, id] = location.hash.replace(/^#\/?/, "").split("/"); return V[v] ? [v, id && decodeURIComponent(id)] : ["home"]; };
@@ -10,11 +10,11 @@ export function draw() {
   if (!S.uid) return; const [v, id] = route(), key = v + (id || ""), el = $("view"), f = document.activeElement, fid = f && f.closest("#view,#filters") ? f.id : "", pos = fid && /^(text|textarea|url)$/.test(f.type) ? [f.selectionStart, f.selectionEnd] : null, keep = {}, open = new Set([...el.querySelectorAll("details[id][open]")].map((x) => x.id)), sx = el.querySelector(".scroll")?.scrollLeft || 0, same = key === last; let pickd = "";
   document.body.classList.toggle("ro", ro()); if (!same) { S.editing = S.sure = S.note = S.closing = null; if (!S.test?.hold) S.test = null; else S.test.hold = false; if (!last || v !== route.v) S.mlang = null; }
   if (same) for (const x of el.querySelectorAll("input[id]:not([type=checkbox]),textarea[id]")) if (x.type === "radio") { if (x.checked) pickd = x.id; } else if (x.id !== "lt") keep[x.id] = x.value;
-  $("filters").hidden = !S.ready || v === "settings"; if (S.ready) $("filters").innerHTML = filters(v);
+  if (S.ready) $("filters").innerHTML = filters(v); $("filters").hidden = !S.ready || v === "settings" || !$("filters").innerHTML;
   el.className = "v-" + v; el.innerHTML = !S.ready ? `<h1>${t("بيحمّل", "Loading")}</h1>` : !Object.keys(S.state).length ? `<h1>${t("لسه مفيش أرقام", "No numbers yet")}</h1><p class="mute">${t("دوس «حدّث دلوقتي» لأول سحب.", "Press Refresh now for the first pull.")}</p>` : V[v](id);
   for (const k in keep) if ($(k)) { $(k).value = keep[k]; if ($(k).closest("[data-row]")) dirty($(k)); } if (pickd && $(pickd)) $(pickd).checked = true; if (same) { for (const x of open) if ($(x)) $(x).open = true; const s = el.querySelector(".scroll"); if (s) s.scrollLeft = sx; }
   if (fid && $(fid)) { $(fid).focus({ preventScroll: true }); if (pos) $(fid).setSelectionRange?.(...pos); }
-  for (const x of $("nav").children) x.toggleAttribute("aria-current", x.dataset.v === v); if (!same) { last = key; route.v = v; scrollTo(0, 0); }
+  for (const x of $("nav").children) x.toggleAttribute("aria-current", x.dataset.v === (v === "ads" ? "brand" : v)); if (!same) { last = key; route.v = v; scrollTo(0, 0); }
   if (v === "ads" && S.ready && S.brand) { const b = brands(true).find((x) => x.key === S.brand), k = b && dkey(b); if (b?.ids.length && !S.detail[k]) { loadDetail(b).then(draw); draw(); } } tick();
 }
 function tick() { const at = Math.max(0, ...Object.values(S.state).map((r) => Date.parse(r.updated_at))); if (!at) return; const m = Math.round((Date.now() - at) / 6e4); $("live").classList.toggle("late", m > 15); $("ago").textContent = m < 1 ? t("اتحدّث دلوقتي", "Updated just now") : m < 60 ? t(`اتحدّث من ${m} دقيقة`, `Updated ${m} min ago`) : t(`السحب واقف من ${Math.round(m / 60)} ساعة`, `Stopped ${Math.round(m / 60)} h ago`); }
@@ -68,7 +68,7 @@ async function saveGoals(key) {
 /* clicks */
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset, p = (k) => k in d;
-  if (p("range")) { if (d.range === "custom" && !S.from) { S.from = plus(cairo(), -14); S.to = plus(cairo(), -1); } S.range = d.range; } else if (p("cur")) store("scale-cur", S.cur = d.cur); else if (p("team")) store("radar-space", S.team = d.team); else if (p("alerts")) S.alerts = !S.alerts; else if (p("more")) S.more = !S.more; else if (p("sort")) S.sort = d.sort; else if (p("ml")) S.mlang = d.ml; else if (p("open")) S.open.has(d.open) ? S.open.delete(d.open) : S.open.add(d.open); else if (p("again")) S.detail = {};
+  if (p("range")) { if (d.range === "custom" && !S.from) { S.from = plus(cairo(), -14); S.to = plus(cairo(), -1); } S.range = d.range; } else if (p("cur")) store("scale-cur", S.cur = d.cur); else if (p("team")) store("radar-space", S.team = d.team); else if (p("alerts")) S.alerts = !S.alerts; else if (p("wide")) store("scale-wide", (S.wide = !S.wide) ? "1" : ""); else if (p("shut")) S.shut = !S.shut; else if (p("msg")) return void clip((S.lang === "en" && S.state[d.msg].en?.message) || S.state[d.msg].message, t("رسالة العميل اتنسخت", "Client message copied")); else if (p("sort")) S.sort = d.sort; else if (p("ml")) S.mlang = d.ml; else if (p("open")) S.open.has(d.open) ? S.open.delete(d.open) : S.open.add(d.open); else if (p("again")) S.detail = {};
   else if (p("tnew")) { S.test = { at: d.id ? "ads" : "brand", acc: d.tnew, id: d.id || "", name: d.name || "", level: d.level || "" }; draw(); $("tform").scrollIntoView({ block: "center" }); return $("tform").querySelector("input").focus({ preventScroll: true }); } else if (p("tagok")) return void saveTag(d.tagok, d.ckey, {}); else if (p("tcancel")) S.test = null; else if (p("tclose")) S.closing = d.tclose || null; else if (p("tdel")) return void dropTest(d.tdel); else if (p("tstart")) { const x = S.tests.find((y) => y.id === d.tstart), day = cairo(); return void patchTest(x.id, { status: "running", started: day, deadline: x.deadline > plus(day, 6) ? x.deadline : plus(day, 6) }, t("التجربة بدأت", "Test started")); }
   else if (p("noteopen")) { S.note = d.noteopen; draw(); return $("nn")?.focus(); } else if (p("plan")) { S.editing = d.plan; draw(); return $("pb").focus(); } else if (p("cancel")) { delete S.drafts[d.cancel]; S.editing = null; }
   else if (p("fresh")) { for (const l of ["ar", "en"]) S.letters[d.fresh + l] = letter(brands(true).find((x) => x.key === d.fresh), l); }
