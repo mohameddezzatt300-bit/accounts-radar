@@ -8,6 +8,6 @@ A private daily board for a media buyer with many ad accounts. It puts every acc
 - Account names, targets and keys are not in this repository.
 
 - `supabase/functions/scale-detail/` reads campaigns, ad sets, ads, landing page views and the change log from Meta (read-only).
-- Page code: `docs/core.js` data and numbers, `docs/views.js` the four screens, `docs/app.js` routing and clicks.
+- Page code: `docs/core.js` data and numbers, `docs/views.js` the four screens, `docs/app.js` routing and clicks.  After a change to a page file, raise `?v=` in `index.html`, `app.js` and `views.js` together, so browsers do not mix old and new files.
 
 Priority = daily spend × distance from target. Change a target on the page; change a rule in `engine.js`.

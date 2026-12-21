@@ -1,6 +1,6 @@
 // Shell: route, draw, live updates and clicks. Numbers are in core.js, screens in views.js.
-import { S, sb, $, E, N, F, t, ro, must, store, cairo, plus, dm, load, brands, loadDetail, dkey, letter, weekKey, unit } from "./core.js";
-import { V, filters, trend } from "./views.js";
+import { S, sb, $, E, N, F, t, ro, must, store, cairo, plus, dm, load, brands, loadDetail, dkey, letter, weekKey, unit } from "./core.js?v=20261221";
+import { V, filters, trend } from "./views.js?v=20261221";
 let last = "", timer = 0, chan = null;
 const toast = (s) => { const b = $("toast"); b.textContent = s; b.className = "on"; clearTimeout(toast.t); toast.t = setTimeout(() => (b.className = ""), 3500); }, fail = (e) => toast(t("حصلت مشكلة في التحميل: ", "Loading failed: ") + (e?.message || e)), unsaved = () => toast(t("ما اتحفظش، جرّب تاني.", "Not saved. Try again."));
 const route = () => { const [v, id] = location.hash.replace(/^#\/?/, "").split("/"); return V[v] ? [v, id && decodeURIComponent(id)] : ["home"]; };

@@ -1,5 +1,5 @@
 // The four screens. Each one returns HTML; app.js puts it on the page and handles the clicks.
-import { S, E, N, F, t, ro, canPlan, cairo, plus, dshort, dm, when, curName, FX, unit, many, brands, both, period, metrics, health, STATUS, TAG, team, teamOf, tree, dkey, letter, byDue } from "./core.js";
+import { S, E, N, F, t, ro, canPlan, cairo, plus, dshort, dm, when, curName, FX, unit, many, brands, both, period, metrics, health, STATUS, TAG, team, teamOf, tree, dkey, letter, byDue } from "./core.js?v=20261221";
 const nm = (x) => `<bdi>${E(x)}</bdi>`, badge = (s) => `<span class="badge ${s}">${STATUS[s]}</span>`, money = (x, b) => x === null ? "–" : `${F(x)}`, dash = "–";
 const manager = (id, kind, x) => `https://adsmanager.facebook.com/adsmanager/manage/${kind}?act=${encodeURIComponent(id)}` + (x ? `&selected_${{ campaigns: "campaign", adsets: "adset", ads: "ad" }[kind]}_ids=${encodeURIComponent(x)}` : "");
 /* change against the period before. dir: 1 = up is good, -1 = down is good, 0 = neither */
