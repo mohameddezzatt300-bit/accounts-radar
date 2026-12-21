@@ -1,0 +1,91 @@
+// The call on every campaign, and what the numbers say about every ad. Cost and results make the call; views and clicks only explain it.
+import { S, E, F, t, ro, cairo, plus, dm, unit, curName, period, health, metrics } from "./core.js?v=20261223";
+const DAY = 864e5, rate = (a, b) => b ? a / b : null, pct = (x) => Math.round(Math.abs(x) * 100) + "%", drop = (a, b) => a !== null && b ? a / b - 1 : null;
+const some = (n) => t(`${n} ${n > 10 ? "نتيجة" : "نتايج"}`, `${n} results`), RULE = { scale: .85, hold: 1.15, fix: 1.25, stop: 2, sample: 30, least: 10, days: 7, rest: 72 };
+export const CALL = { scale: "Scale", hold: "Hold", look: "Investigate", stop: "Stop" };
+
+/* what a campaign is judged against: its own target, or the brand's average when it has none */
+export function goalOf(b, L) {
+  const a = b.A[0], sum = (k) => L.filter((x) => x.fit).reduce((s, x) => s + x[k], 0), own = a?.bar_metric === "roas" && +a.bar_value > 0 && !+a.store_roas_floor ? +a.bar_value : null;
+  return { cpa: b.cpaGoal, roas: b.cpaGoal ? null : own, avg: sum("n") ? sum("sp") / sum("n") : null, aov: sum("n") ? sum("val") / sum("n") : null };
+}
+const costGoal = (g) => g.cpa || (g.roas && g.aov ? g.aov / g.roas : g.avg);
+/* which stage moved the cost, against the same length before */
+export function layer(x) {
+  const p = x.p; if (!p || p.im < 1000 || x.im < 1000 || p.ck < 30 || x.ck < 30) return null;
+  const L = [["cpm", -Math.log((x.sp / x.im) / (p.sp / p.im))], ["ctr", Math.log((x.ck / x.im) / (p.ck / p.im))]]; if (x.lp >= 30 && p.lp >= 30) L.push(["lpr", Math.log((x.lp / x.ck) / (p.lp / p.ck))]); if (x.n >= 5 && p.n >= 5) L.push(["cvr", Math.log((x.n / x.ck) / (p.n / p.ck))]);
+  const w = L.sort((a, z) => a[1] - z[1])[0]; return w && w[1] < -.14 ? w[0] : null;
+}
+const LAYER = { cpm: () => t("الـ CPM غلي. ده سعر المزاد، مش عيب في الإعلان.", "CPM went up. That is the auction, not the ad."), ctr: () => t("الـ CTR نزل. ابدأ بالكرييتف.", "CTR fell. Start with the creative."), lpr: () => t("الكليك مش بيوصل للصفحة. افتحها من موبايل.", "Clicks do not reach the page. Open it on a phone."), cvr: () => t("الناس بتدخل ومش بتكمّل. راجع السعر والمخزون والصفحة.", "People arrive and do not finish. Check price, stock and the page.") };
+
+/** The call on one campaign or ad set. Needs at least 7 days in view. */
+export function callOf(x, b, g) {
+  if (!x.on || !x.fit || period().n < RULE.days) return null; const ref = costGoal(g), say = (k, ar, en) => ({ k, why: t(ar, en) }), u = unit(b.kpi); if (!ref) return say("hold", "مفيش هدف ولا نتايج أقارن بيها.", "There is no target and no result to compare with.");
+  const r = x.n ? g.roas ? (x.roas ? g.roas / x.roas : Infinity) : x.cpa / ref : Infinity, times = x.sp / ref, aim = g.cpa ? t(`الهدف ${F(g.cpa)}`, `the target of ${F(g.cpa)}`) : g.roas ? t(`ROAS ${F(g.roas)}`, `ROAS ${F(g.roas)}`) : t(`متوسط البراند ${F(g.avg)}`, `the brand's average of ${F(g.avg)}`), now = Date.now(), lay = layer(x);
+  if (!x.n) return times >= 3 ? say("stop", `صرفت ${F(x.sp)} من غير ولا نتيجة. اتأكد من المتجر وبعدها اقفلها.`, `Spent ${F(x.sp)} with no result. Check the store, then turn it off.`) : say("hold", `لسه بدري: الحكم بعد صرف ${F(3 * ref)}.`, `Too early: judge it after ${F(3 * ref)} of spend.`);
+  if (times < 3 && x.n < RULE.least) return say("hold", `لسه بدري: الحكم بعد صرف ${F(3 * ref)} أو ${RULE.least} نتايج.`, `Too early: judge it after ${F(3 * ref)} of spend or ${RULE.least} results.`);
+  const e = x.big, until = e ? Date.parse(e.at) + RULE.rest * 36e5 : 0; if (until > now) return say("hold", `فيه تعديل قريب. استنى لحد ${dm(cairo(new Date(until)))}.`, `Edited recently. Wait until ${dm(cairo(new Date(until)))}.`);
+  const age = x.born ? Math.round((Date.parse(cairo()) - Date.parse(x.born)) / DAY) : null, over = r === Infinity ? "" : pct(r - 1), num = g.roas ? `ROAS ${F(x.roas || 0)}` : t(`${u} بـ ${F(x.cpa)}`, `${F(x.cpa)} per ${u}`);
+  const p = period(), m = metrics(b, p.from, p.to), shop = b.kpi === "purchases" && b.shop, off = shop && m.n > 1.15 * m.orders, track = say("look", `عدد الأوردرات في Meta ${F(m.n)} وفي المتجر ${F(m.orders)}. صلّح التتبع قبل ما تحكم على الحملة.`, `Meta counts ${F(m.n)} orders and the store ${F(m.orders)}. Fix tracking before you judge this campaign.`), bare = !g.cpa && !g.roas;
+  // With no target the average only ranks campaigns. One that always cost more is compared with itself.
+  if (bare && r > RULE.hold && x.p?.n >= 5 && x.cpa <= 1.15 * x.p.cpa) return say("hold", `أغلى من ${aim}، بس ده سعرها المعتاد (كانت ${F(x.p.cpa)}). حدّد هدف عشان تعرف لو مكسبة.`, `Dearer than ${aim}, but that is its usual cost (it was ${F(x.p.cpa)}). Set a target to know whether it pays.`);
+  if (r > RULE.stop && !bare && (x.n >= 20 || times >= 3)) return g.roas && off ? track : say("stop", `${num}، ${g.roas ? `أقل من نص الهدف ${F(g.roas)}` : `أكتر من ضعف ${aim}`}.${shop ? " راجع أوردراتها في المتجر قبل ما تقفلها." : ""}`, `${num}, ${g.roas ? `less than half the target of ${F(g.roas)}` : `more than twice ${aim}`}.${shop ? " Check its orders in the store before you turn it off." : ""}`);
+  if (age !== null && age < RULE.days) return say("hold", `لسه في يومها الـ${age + 1}. الحكم ${dm(plus(x.born, RULE.days))}.`, `Day ${age + 1} since launch. Judge it on ${dm(plus(x.born, RULE.days))}.`);
+  if (r > RULE.fix) return say("look", `${num}، أعلى من ${aim}. ${lay ? LAYER[lay]() : "مفيش مرحلة واحدة ساءت. راجع الإعلانات تحتها."}`.replace("أعلى من ROAS", "أقل من ROAS"), `${num}, worse than ${aim}. ${lay ? LAYER[lay]() : "No single stage got worse. Look at its ads."}`);
+  if (r > RULE.scale) return say("hold", r > RULE.hold ? `بعيدة عن ${aim} بـ ${over}. سيب الميزانية وراجعها بعد 3 أيام.` : `قريبة من ${aim}. سيبها.`, r > RULE.hold ? `${over} worse than ${aim}. Keep the budget and look again in 3 days.` : `Close to ${aim}. Leave it.`);
+  if (x.n < RULE.sample) return say("hold", `أحسن من ${aim}، لكن على ${some(x.n)} بس. الزيادة بعد ${RULE.sample}.`, `Better than ${aim}, on only ${some(x.n)}. Raise it after ${RULE.sample}.`);
+  if (shop) {
+    if (off) return track;
+    if (health(b, "cpa", m.cpa) === "bad" || health(b, "mer", m.mer) === "bad") return say("hold", "أحسن من هدفها، بس المتجر كله تحت هدفه. انقل لها من الحملات الأضعف من غير زيادة في الصرف الكلي.", "Better than its target, but the store as a whole is not. Move budget to it from weaker campaigns, with no extra spend.");
+  }
+  const tired = x.kids.flatMap((k) => k.kids.length ? k.kids : [k]).filter((a) => a.level === "ad" && a.tag === "fatigue").reduce((s, a) => s + a.sp, 0); if (tired > x.sp / 2) return say("hold", "رقمها حلو، بس الإعلان الأساسي بدأ يتحرق. نزّل كرييتف جديد قبل الزيادة.", "The cost is good, but its main ad is tiring. Add new creative before raising it.");
+  if (bare && !(shop && b.roasGoal && health(b, "mer", m.mer) === "good")) return say("hold", `أحسن من ${aim}، ${shop && b.roasGoal ? `بس المتجر كله لسه ما وصلش لهدفه ${F(b.roasGoal)}. سيبها.` : "بس البراند من غير هدف. حدّد هدف عشان تعرف لو الزيادة مكسبة."}`, `Better than ${aim}, but ${shop && b.roasGoal ? `the store has not reached its target of ${F(b.roasGoal)}. Leave it.` : "the brand has no target. Set one to know whether raising it pays."}`);
+  if (x.b && !x.life && x.sp / p.n < .7 * x.b) return say("hold", `أحسن من ${aim}، بس بتصرف ${F(x.sp / p.n)} من ميزانية ${F(x.b)} في اليوم. زيادة الميزانية مش هتفرق: ضيف كرييتف أو وسّع الـ cap.`, `Better than ${aim}, but it spends ${F(x.sp / p.n)} of a ${F(x.b)} daily budget. Raising the budget changes nothing: add creative or loosen the cap.`);
+  return say("scale", `${num} على ${some(x.n)}، وأحسن من ${aim}. زوّدها 15–20%، وراجعها بعد 72 ساعة.`, `${num} on ${some(x.n)}, better than ${aim}. Raise it 15–20% and look again after 72 hours.`);
+}
+
+/* creative: what it is */
+export const TAGS = {
+  format: { creator: ["حد بيجرّب ويتكلم", "Creator"], founder: ["صاحب البراند", "Founder"], guest: ["ضيف أو مشهور", "Guest or celebrity"], demo: ["المنتج في الإيد", "Product in use"], product: ["صورة منتج", "Product image"], offer: ["تصميم عرض", "Offer design"], info: ["شرح", "Explainer"], compare: ["مقارنة أو قبل وبعد", "Comparison"], catalog: ["كتالوج", "Catalog"], mix: ["كذا كرييتف سوا", "Several assets"] },
+  angle: { offer: ["السعر والعرض", "Price and offer"], season: ["موسم وهدايا", "Season and gifts"], new: ["جديد أو رجع", "New or back"], quality: ["الجودة", "Quality"], ease: ["السهولة", "Ease"], style: ["الشكل والذوق", "Style"], worry: ["مشكلة أو قلق", "A worry"], trust: ["الثقة", "Trust"], taste: ["الطعم", "Taste"], invest: ["الادخار", "Saving"], range: ["التشكيلة", "Range"] },
+  stage: { unaware: ["مش حاسس بالمشكلة", "Unaware"], problem: ["حاسس بالمشكلة", "Knows the problem"], solution: ["بيدوّر على حل", "Looking for a solution"], product: ["عارف المنتج", "Knows the product"], offer: ["مستني العرض", "Waiting for an offer"] } };
+export const tagName = (f, k) => TAGS[f][k] ? t(...TAGS[f][k]) : "";
+export const tagsOf = (x) => S.creatives.find((c) => c.account_id === x.acc && c.ckey === x.ckey) || null;
+
+/* views of the ad, only when most of its impressions really played as a video */
+export const views = (x) => ({ hook: x.im >= 1000 && x.pl >= .6 * x.im ? x.v3 / x.im : null, hold: x.im >= 1000 && x.pl >= .6 * x.im && x.v3 >= 200 && x.tp < .95 * x.v3 ? x.tp / x.v3 : null });
+/** Where one ad loses people, against the brand's other ads of the same kind. Never against a figure from outside. */
+export function story(a, all, b, g) {
+  const v = views(a), was = a.p ? views(a.p) : { hook: null, hold: null }, vid = v.hook !== null, others = all.filter((x) => x.fit && x.id !== a.id && x.im >= 1000 && (views(x).hook !== null) === vid), sum = (k) => others.reduce((s, x) => s + x[k], 0), im = sum("im"), known = im >= 3000 && others.length >= 2, o = { ...v, vid, base: known ? { hook: vid ? sum("v3") / im : null, hold: vid ? rate(sum("tp"), sum("v3")) : null, ctr: sum("ck") / im * 100, cpm: sum("sp") / im * 1000, cvr: sum("ck") >= 100 ? sum("n") / sum("ck") : null } : null, cpm: a.im ? a.sp / a.im * 1000 : null, k: "" }, ref = costGoal(g), B = o.base;
+  const r = g.roas ? (a.roas ? g.roas / a.roas : Infinity) : a.n && ref ? a.cpa / ref : Infinity; if (!ref || a.im < 1000 || a.sp < ref || (a.n < 3 && a.sp < 2 * ref)) return { ...o, k: "early" }; if (a.tag === "fatigue") return { ...o, k: "tired" }; if (r <= RULE.hold) return { ...o, k: "good" };
+  const low = (x, y, d = .8) => x !== null && y ? x < d * y : false, fell = (x, y) => (drop(x, y) ?? 0) <= -.2;
+  o.k = low(v.hook, B?.hook) || fell(v.hook, was.hook) ? "hook" : low(v.hold, B?.hold) || fell(v.hold, was.hold) ? "hold" : low(a.ctr, B?.ctr) ? "click" : b.kpi === "purchases" && a.ck >= 100 && a.lpr !== null && a.lpr < b.lpvMin ? "load" : B?.cvr && a.ck >= 100 && a.n / a.ck < .8 * B.cvr ? "page" : B && o.cpm > 1.25 * B.cpm ? "cpm" : "unclear"; return o;
+}
+const FACE = ["creator", "founder", "guest"], STORY = {
+  early: () => [t("لسه بدري على حكم", "Too early to say"), t("سيبه يصرف شوية كمان من غير تعديل.", "Let it spend more, with no edits.")],
+  hook: (c) => [t("البداية مش بتوقّف الناس", "The opening does not stop people"), FACE.includes(c?.format) ? t("نفس الكلام بأول لقطة مختلفة: المنتج في الإيد أو الشخص وهو بيعمل حاجة، مش وهو قاعد بيبدأ الكلام.", "Same words, new first shot: product in hand, or the person mid-action instead of starting to talk.") : t("نفس الفيديو بأول 3 ثواني تانية خالص. غيّر المشهد نفسه، مش الكلام اللي عليه.", "Same video with a completely different first 3 seconds. Change the shot, not the words on it.")],
+  hold: () => [t("بيتفرجوا على الأول وبيمشوا", "They watch the start and leave"), t("قصّ اللي بعد البداية، وورّي المنتج شغال بدري.", "Cut what follows the opening and show the product working sooner.")],
+  click: (c) => [t("بيشوفوه ومش بيدوسوا", "They see it and do not click"), c?.format === "offer" || c?.angle === "offer" ? t("العرض لوحده مش كفاية. جرّب سبب شراء تاني بنفس المنتج: مشكلة بيحلها أو حد بيستعمله.", "The offer alone is not enough. Try another reason to buy: a problem it solves, or someone using it.") : t("سبب الشراء مش واضح. قول فايدة واحدة بس، وبعدها السعر أو الخطوة الجاية.", "The reason to buy is not clear. State one benefit, then the price or the next step.")],
+  load: () => [t("بيدوسوا والصفحة مش بتفتح لهم", "They click and the page does not open"), t("مش محتاج كرييتف جديد. افتح الصفحة من موبايل وشوف سرعتها.", "No new creative needed. Open the page on a phone and check its speed.")],
+  page: () => [t("بيدوسوا ومش بيشتروا", "They click and do not buy"), t("طابق الإعلان بالصفحة: نفس المنتج ونفس السعر ونفس العرض في أول الشاشة.", "Match the ad and the page: same product, price and offer at the top of the screen.")],
+  cpm: () => [t("ظهوره غالي على البراند ده", "It is expensive to show for this brand"), t("جرّب شكل مختلف تمامًا لنفس الفكرة: لو تصميم، صوّرها. لو فيديو، اعملها صورة.", "Try a completely different look for the same idea: film it if it is a design, or make it a still if it is a video.")],
+  tired: (c) => [t("الناس شبعت منه", "People have seen it enough"), t(`سبب شراء جديد، مش إعادة مونتاج.${c?.angle ? ` الحالي «${tagName("angle", c.angle)}».` : ""}`, `A new reason to buy, not a re-edit.${c?.angle ? ` This one is "${tagName("angle", c.angle)}".` : ""}`)],
+  unclear: () => [t("الأرقام مش شارحة السبب", "The numbers do not explain it"), t("شوفه بعينك: الرسالة والشخص والمكان. قارنه بأحسن إعلان عندك وغيّر حاجة واحدة.", "Watch it: message, person, setting. Compare it with your best ad and change one thing.")],
+  good: (c) => [t("شغال، ما تعدّلش فيه", "Working. Leave it alone"), FACE.includes(c?.format) ? t("خد أول لقطة وجملتها واعملهم صورة. وصوّر نفس الفكرة مع حد تاني في مكان تاني.", "Turn its first shot and line into a still. Film the same idea with another person in another place.") : c?.format === "catalog" ? t("اعمل منه مجموعة أصغر من المنتجات اللي بتبيع فعلًا، وحط السعر أو العرض على الصور.", "Make a smaller set of the products that really sell, with the price or offer on the images.") : c?.format === "demo" ? t("نفس الفكرة مع حد بيتكلم للكاميرا، أو في مكان تصوير مختلف.", "The same idea with someone talking to camera, or in another setting.") : ["offer", "product", "info", "compare"].includes(c?.format) ? t("نفس الرسالة فيديو بسيط من الموبايل، والمنتج في الإيد.", "The same message as a simple phone video, with the product in hand.") : t("نفس الفكرة بشكل بصري مختلف تمامًا. صنّفه تحت عشان الاقتراح يبقى أدق.", "The same idea in a completely different look. Tag it below for a closer suggestion.")] };
+export const storyText = (s, c) => STORY[s.k](c);
+
+/* the open row under an ad */
+const pc = (x, d = 0) => x === null || x === undefined ? "–" : (x * 100).toFixed(d) + "%";
+export function adPanel(a, s, cols) {
+  const c = tagsOf(a), [what, next] = storyText(s, c), B = s.base, k = (l, v, w) => `<div><dt>${l}</dt><dd><b>${v}</b>${w ? `<small>${t("باقي إعلاناتك", "Your other ads")} ${w}</small>` : ""}</dd></div>`, sel = (f, l) => `<label>${l}<select data-tag="${f}" data-acc="${E(a.acc)}" data-ckey="${E(a.ckey)}"><option value="">${t("اختار", "Choose")}</option>${Object.keys(TAGS[f]).map((x) => `<option value="${x}"${c?.[f] === x ? " selected" : ""}>${E(tagName(f, x))}</option>`).join("")}</select></label>`;
+  return `<tr class="apr"><td colspan="${cols}"><div class="ap"><section><h3>${what}</h3><p>${next}</p></section><dl>${s.vid ? k("Hook rate", pc(s.hook), B && pc(B.hook)) + k("Hold rate", pc(s.hold), B && pc(B.hold)) : ""}${k("CPM", s.cpm === null ? "–" : F(s.cpm), B && F(B.cpm))}${k("CTR", a.ctr === null ? "–" : F(a.ctr) + "%", B && F(B.ctr) + "%")}${k("Frequency", a.fr ? F(a.fr) : "–")}</dl>${s.vid ? "" : `<p class="mute">${t("مفيش Hook و Hold هنا: أغلب ظهوره صور مش فيديو.", "No hook or hold rate: most of its impressions are images, not video.")}</p>`}
+${a.ckey ? ro() ? c ? `<p class="mute">${["format", "angle", "stage"].map((f) => tagName(f, c[f])).filter(Boolean).map(E).join("، ")}</p>` : "" : `<div class="ptags">${sel("format", t("الشكل", "Format"))}${sel("angle", t("سبب الشراء", "Reason to buy"))}${sel("stage", t("المشاهد فين؟", "Where is the viewer?"))}</div>${c?.draft ? `<p class="mute">${t("التصنيف ده اقتراح من أول لقطة والكابشن.", "These tags are a suggestion, from the first frame and the caption.")} <button type="button" class="link" data-tagok="${E(a.acc)}" data-ckey="${E(a.ckey)}">${t("مظبوط", "Correct")}</button></p>` : ""}` : ""}</div></td></tr>`;
+}
+
+/* what the money went to, by kind of creative */
+export function mixOf(b, all) {
+  const L = all.filter((a) => a.on && a.fit && a.sp), tot = L.reduce((s, a) => s + a.sp, 0), G = {}, W = {}; if (!tot || L.length < 2) return ""; let known = 0, draft = 0;
+  for (const a of L) { const c = tagsOf(a); if (!c?.format) continue; known += a.sp; if (c.draft) draft += a.sp; const o = G[c.format] ||= { sp: 0, n: 0, k: new Set() }; o.sp += a.sp; o.n += a.n; o.k.add(a.ckey); if (c.stage) W[c.stage] = (W[c.stage] || 0) + a.sp; } if (known < .5 * tot) return "";
+  const R = Object.entries(G).sort((x, y) => y[1].sp - x[1].sp), late = ((W.offer || 0) + (W.product || 0)) / known, say = R.length === 1 ? t("كل الصرف المصنّف على شكل واحد. ضيف شكل بصري تاني.", "All tagged spend is on one format. Add a second look.") : late >= .8 ? t(`${pct(late)} من الصرف المصنّف بيكلم ناس عارفة المنتج أو مستنية عرض. الفكرة الجاية تبدأ من المشكلة.`, `${pct(late)} of tagged spend talks to people who know the product or wait for an offer. Start the next idea from the problem.`) : "";
+  return `<section class="mix"><h2>${t("الصرف رايح لأنهي كرييتف؟", "Which creative gets the money?")}</h2>${say ? `<p>${say}</p>` : ""}<table class="rec"><thead><tr><td></td><th>${t("من الصرف", "Of spend")}</th><th>${t(`تكلفة ${unit(b.kpi)}`, `Cost per ${unit(b.kpi)}`)}</th><th>${t("كام كرييتف", "Creatives")}</th></tr></thead><tbody>${R.map(([k, o]) => `<tr><th scope="row">${tagName("format", k)}</th><td>${pct(o.sp / known)}</td><td>${o.n ? F(o.sp / o.n) : "–"}</td><td>${o.k.size}</td></tr>`).join("")}</tbody></table><p class="mute">${t(`متصنّف ${pct(known / tot)} من صرف الإعلانات الشغالة${draft ? "، وجزء منه تصنيف مقترح لسه ما أكدتوش" : ""}.`, `${pct(known / tot)} of running spend is tagged${draft ? ", part of it with suggested tags you have not confirmed" : ""}.`)}</p></section>`;
+}

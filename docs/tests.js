@@ -1,5 +1,5 @@
 // The test log. The rule is written before the start and locked in the database; the verdict is worked out from it, never from a feeling about the result.
-import { S, E, N, F, t, ro, cairo, plus, dm, curName, unit, brands } from "./core.js?v=20261222";
+import { S, E, N, F, t, ro, cairo, plus, dm, curName, unit, brands } from "./core.js?v=20261223";
 const cost = (x) => x.metric.startsWith("cpa"), click = (x) => x.metric.endsWith("_click"), brandOf = (x) => brands(true).find((b) => b.ids.includes(x.account_id));
 export const testsOf = (b) => S.tests.filter((x) => b.ids.includes(x.account_id)), activeOn = (id) => S.tests.find((x) => x.object_id === id && x.status === "running");
 const metricName = (x, b) => ({ cpa: t(`تكلفة ${unit(b.kpi)}`, `Cost per ${unit(b.kpi)}`), roas: "ROAS", cpa_click: t(`تكلفة ${unit(b.kpi)} من الكليك بس`, `Cost per ${unit(b.kpi)}, clicks only`), roas_click: t("ROAS من الكليك بس", "ROAS, clicks only") })[x.metric] || x.metric_note || t("مؤشر بتكتبه إنت", "A number you enter");
