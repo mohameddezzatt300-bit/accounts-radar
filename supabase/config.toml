@@ -3,3 +3,6 @@ project_id = "accounts-radar"
 # The function checks callers itself: a signed-in member, or the cron job's Vault secret.
 [functions.radar-sync]
 verify_jwt = false
+
+[functions.scale-detail]
+verify_jwt = false
