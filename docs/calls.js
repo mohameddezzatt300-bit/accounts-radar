@@ -1,7 +1,7 @@
 // The call on every campaign, and what the numbers say about every ad. Cost and results make the call; views and clicks only explain it.
-import { S, E, F, t, ro, cairo, plus, dm, unit, curName, period, health, metrics } from "./core.js?v=20261223";
+import { S, E, F, t, ro, cairo, plus, dm, unit, curName, period, health, metrics } from "./core.js?v=20261224";
 const DAY = 864e5, rate = (a, b) => b ? a / b : null, pct = (x) => Math.round(Math.abs(x) * 100) + "%", drop = (a, b) => a !== null && b ? a / b - 1 : null;
-const some = (n) => t(`${n} ${n > 10 ? "نتيجة" : "نتايج"}`, `${n} results`), RULE = { scale: .85, hold: 1.15, fix: 1.25, stop: 2, sample: 30, least: 10, days: 7, rest: 72 };
+const some = (n) => t(`${n} ${n > 10 ? "نتيجة" : "نتايج"}`, `${n} results`), RULE = { scale: .85, hold: 1.15, fix: 1.25, stop: 2, sample: 30, least: 10, days: 7, rest: 72, room: 1.22 };
 export const CALL = { scale: "Scale", hold: "Hold", look: "Investigate", stop: "Stop" };
 
 /* what a campaign is judged against: its own target, or the brand's average when it has none */
@@ -39,7 +39,7 @@ export function callOf(x, b, g) {
     if (health(b, "cpa", m.cpa) === "bad" || health(b, "mer", m.mer) === "bad") return say("hold", "أحسن من هدفها، بس المتجر كله تحت هدفه. انقل لها من الحملات الأضعف من غير زيادة في الصرف الكلي.", "Better than its target, but the store as a whole is not. Move budget to it from weaker campaigns, with no extra spend.");
   }
   const tired = x.kids.flatMap((k) => k.kids.length ? k.kids : [k]).filter((a) => a.level === "ad" && a.tag === "fatigue").reduce((s, a) => s + a.sp, 0); if (tired > x.sp / 2) return say("hold", "رقمها حلو، بس الإعلان الأساسي بدأ يتحرق. نزّل كرييتف جديد قبل الزيادة.", "The cost is good, but its main ad is tiring. Add new creative before raising it.");
-  if (bare && !(shop && b.roasGoal && health(b, "mer", m.mer) === "good")) return say("hold", `أحسن من ${aim}، ${shop && b.roasGoal ? `بس المتجر كله لسه ما وصلش لهدفه ${F(b.roasGoal)}. سيبها.` : "بس البراند من غير هدف. حدّد هدف عشان تعرف لو الزيادة مكسبة."}`, `Better than ${aim}, but ${shop && b.roasGoal ? `the store has not reached its target of ${F(b.roasGoal)}. Leave it.` : "the brand has no target. Set one to know whether raising it pays."}`);
+  if (bare && !(shop && b.roasGoal && m.mer >= RULE.room * b.roasGoal)) return say("hold", `أحسن من ${aim}، ${shop && b.roasGoal ? `بس ROAS المتجر ${F(m.mer)}، والزيادة بعد ${F(RULE.room * b.roasGoal)}. سيبها.` : "بس البراند من غير هدف. حدّد هدف عشان تعرف لو الزيادة مكسبة."}`, `Better than ${aim}, but ${shop && b.roasGoal ? `the store's ROAS is ${F(m.mer)}; raise budgets above ${F(RULE.room * b.roasGoal)}. Leave it.` : "the brand has no target. Set one to know whether raising it pays."}`);
   if (x.b && !x.life && x.sp / p.n < .7 * x.b) return say("hold", `أحسن من ${aim}، بس بتصرف ${F(x.sp / p.n)} من ميزانية ${F(x.b)} في اليوم. زيادة الميزانية مش هتفرق: ضيف كرييتف أو وسّع الـ cap.`, `Better than ${aim}, but it spends ${F(x.sp / p.n)} of a ${F(x.b)} daily budget. Raising the budget changes nothing: add creative or loosen the cap.`);
   return say("scale", `${num} على ${some(x.n)}، وأحسن من ${aim}. زوّدها 15–20%، وراجعها بعد 72 ساعة.`, `${num} on ${some(x.n)}, better than ${aim}. Raise it 15–20% and look again after 72 hours.`);
 }
